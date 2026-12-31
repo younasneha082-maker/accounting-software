@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+{% load accounting_tags %}
+{% block title %}GRNs{% endblock %}
+{% block page_heading %}Goods Received Notes (GRN){% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div class="btn-group btn-group-sm" role="group" aria-label="Filter GRN records">
+    <a href="{% url 'web:grn_list' %}?type=all" class="btn {% if filter_type == 'all' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+      <i class="bi bi-list-ul me-1"></i> All
+    </a>
+    <a href="{% url 'web:grn_list' %}?type=bike" class="btn {% if filter_type == 'bike' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+      <i class="bi bi-bicycle me-1"></i> Bikes (Motorcycles)
+    </a>
+    <a href="{% url 'web:grn_list' %}?type=spare_part" class="btn {% if filter_type == 'spare_part' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+      <i class="bi bi-tools me-1"></i> Spare Parts
+    </a>
+  </div>
+  <div class="d-flex align-items-center gap-3">
+    <span class="small text-muted">
+      Showing <strong>{{ records|length }}</strong> GRN(s) · Total: <strong>{{ grand_total|pkr }}</strong>
+    </span>
+    <a href="{% url 'web:grn_create' %}" class="btn btn-sm btn-primary">
+      <i class="bi bi-plus-lg"></i> New GRN
+    </a>
+  </div>
+</div>
+
+{% if records %}
+  <div class="d-flex flex-column gap-3">
+    {% for rec in records %}
+      <div class="card shadow-sm">
+        <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-2">
+          <div>
+            <span class="fw-bold text-primary">{{ rec.grn.grn_number }}</span>
+            <span class="text-muted mx-1">·</span>
+            <span class="small">{{ rec.grn.receipt_date|date:"d M Y" }}</span>
+            <span class="text-muted mx-1">·</span>
+            <span class="fw-semibold">{{ rec.grn.supplier.name }}</span>
+            {% if rec.grn.delivery_note_ref %}
+              <span class="badge bg-light text-dark border ms-2">Challan: {{ rec.grn.delivery_note_ref }}</span>
+            {% endif %}
+          </div>
+          <div class="d-flex align-items-center gap-2">
+            <span class="fw-bold small">{{ rec.total|pkr }}</span>
+            {% if rec.grn.voucher %}
+              <a href="{% url 'web:voucher_detail' rec.grn.voucher.pk %}" class="btn btn-sm btn-outline-primary py-0 px-2" style="font-size:.78rem;">
+                {{ rec.grn.voucher.voucher_number }}
+              </a>
+            {% endif %}
+            <span class="badge {{ rec.grn.status|status_badge }}">{{ rec.grn.status }}</span>
+          </div>
+        </div>
+
+        <div class="card-body p-0">
+          {% if filter_type != 'spare_part' and rec.mc_lines %}
+            {% for ml in rec.mc_lines %}
+              <div class="px-3 py-2 bg-light-subtle border-bottom d-flex flex-wrap justify-content-between align-items-center small">
+                <div>
+                  <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle me-1">Bike</span>
+                  <strong>{{ ml.line.variant.model.brand.name }} {{ ml.line.variant.model.name }} {{ ml.line.variant.name }} ({{ ml.line.variant.model_year }})</strong>
+                  <span class="text-muted ms-2">Qty: {{ ml.line.accepted_qty|floatformat:0 }}</span>
+                  <span class="text-muted ms-2">Base Cost: {{ ml.line.provisional_unit_cost|pkr }}</span>
+                </div>
+                <div class="fw-semibold">Subtotal: {{ ml.total|pkr }}</div>
+              </div>
+              <div class="table-responsive">
+                <table class="table table-sm mb-0 align-middle">
+                  <thead>
+                    <tr>
+                      <th>Internal ID</th>
+                      <th>Color</th>
+                      <th>Year</th>
+                      <th>Chassis Number</th>
+                      <th>Engine Number</th>
+                      <th>Warranty</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {% for mc in ml.units %}
+                      <tr>
+                        <td class="fw-semibold small">{{ mc.internal_id }}</td>
+                        <td>{{ mc.color }}</td>
+                        <td>{{ ml.line.variant.model_year }}</td>
+                        <td><code>{{ mc.chassis_number }}</code></td>
+                        <td><code>{{ mc.engine_number }}</code></td>
+                        <td class="small text-muted">
+                          {% if mc.warranty_provider or mc.warranty_end_date %}
+                            {{ mc.warranty_provider|default:"—" }}
+                            {% if mc.warranty_start_date or mc.warranty_end_date %}
+                              ({{ mc.warranty_start_date|date:"Y-m-d"|default:"?" }} → {{ mc.warranty_end_date|date:"Y-m-d"|default:"?" }})
+                            {% endif %}
+                          {% else %}
+                            —
+                          {% endif %}
+                        </td>
+                        <td><span class="badge {{ mc.status|status_badge }}">{{ mc.status }}</span></td>
+                      </tr>
+                    {% empty %}
+                      <tr><td colspan="7" class="text-muted small py-2">No unit details linked.</td></tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+            {% endfor %}
+          {% endif %}
+
+          {% if filter_type != 'bike' and rec.sp_lines %}
+            <div class="table-responsive">
+              <table class="table table-sm mb-0 align-middle">
+                <thead>
+                  <tr>
+                    <th>Type</th>
+                    <th>Part Code</th>
+                    <th>Spare Part Name</th>
+                    <th class="num">Quantity</th>
+                    <th class="num">Base Unit Cost</th>
+                    <th class="num">Total Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for sl in rec.sp_lines %}
+                    <tr>
+                      <td><span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle">Spare Part</span></td>
+                      <td><code>{{ sl.line.spare_part.item_code }}</code></td>
+                      <td class="fw-semibold">{{ sl.line.spare_part.name }}</td>
+                      <td class="num">{{ sl.line.accepted_qty }} {{ sl.line.spare_part.uom.code }}</td>
+                      <td class="num">{{ sl.line.provisional_unit_cost|pkr }}</td>
+                      <td class="num fw-semibold">{{ sl.total|pkr }}</td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          {% endif %}
+
+          {% if rec.grn.notes %}
+            <div class="px-3 py-2 border-top small text-muted">
+              <strong>Notes:</strong> {{ rec.grn.notes }}
+            </div>
+          {% endif %}
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="card">
+    <div class="card-body text-center text-muted py-5">
+      No GRN records found{% if filter_type == 'bike' %} for Bikes{% elif filter_type == 'spare_part' %} for Spare Parts{% endif %}.
+      <div class="mt-2">
+        <a href="{% url 'web:grn_create' %}" class="btn btn-sm btn-primary">Create First GRN</a>
+      </div>
+    </div>
+  </div>
+{% endif %}
+{% endblock %}

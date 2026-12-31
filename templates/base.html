@@ -1,0 +1,250 @@
+{% load accounting_tags %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}MotoBooks{% endblock %} — Motorcycle Accounting &amp; Inventory</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <script src="https://unpkg.com/htmx.org@2.0.4"></script>
+  <style>
+    :root {
+      --sidebar-w: 248px;
+      --brand-bg: #0f172a;
+      --brand-accent: #2563eb;
+      --surface-bg: #f8fafc;
+    }
+    body {
+      background: var(--surface-bg);
+      color: #0f172a;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    .sidebar {
+      width: var(--sidebar-w);
+      height: 100vh;
+      bottom: 0;
+      background: var(--brand-bg);
+      color: #cbd5e1;
+      position: fixed;
+      top: 0;
+      left: 0;
+      overflow-y: auto;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(148,163,184,.4) transparent;
+      z-index: 1020;
+    }
+    .sidebar::-webkit-scrollbar { width: 6px; }
+    .sidebar::-webkit-scrollbar-thumb {
+      background: rgba(148,163,184,.35);
+      border-radius: 3px;
+    }
+    .sidebar .brand {
+      padding: 1.1rem 1.25rem;
+      border-bottom: 1px solid rgba(255,255,255,.08);
+      color: #fff;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .sidebar .nav-section {
+      font-size: 0.68rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #64748b;
+      padding: 0.9rem 1.25rem 0.35rem;
+      font-weight: 600;
+    }
+    .sidebar a.nav-link {
+      color: #cbd5e1;
+      padding: 0.48rem 1.25rem;
+      font-size: 0.9rem;
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      border-left: 3px solid transparent;
+    }
+    .sidebar a.nav-link:hover {
+      color: #fff;
+      background: rgba(255,255,255,.05);
+    }
+    .sidebar a.nav-link.active {
+      color: #fff;
+      background: rgba(37,99,235,.18);
+      border-left-color: #60a5fa;
+      font-weight: 500;
+    }
+    .main-wrap {
+      margin-left: var(--sidebar-w);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    .topbar {
+      background: #fff;
+      border-bottom: 1px solid #e2e8f0;
+      padding: 0.7rem 1.5rem;
+    }
+    .num {
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+      white-space: nowrap;
+    }
+    .card {
+      border: 1px solid #e2e8f0;
+      box-shadow: 0 1px 2px rgba(15,23,42,.04);
+      border-radius: 0.6rem;
+    }
+    .kpi-value {
+      font-size: 1.45rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+    }
+    .table thead th {
+      background: #f1f5f9;
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #475569;
+      font-weight: 600;
+      border-bottom-width: 1px;
+    }
+    @media print {
+      .sidebar, .topbar, .no-print { display: none !important; }
+      .main-wrap { margin-left: 0 !important; }
+      body { background: #fff !important; }
+      .card { border: none !important; box-shadow: none !important; }
+    }
+    @media (max-width: 991.98px) {
+      .sidebar { position: static; width: 100%; height: auto; bottom: auto; }
+      .main-wrap { margin-left: 0; }
+    }
+  </style>
+</head>
+<body>
+  <aside class="sidebar no-print">
+    <div class="brand d-flex align-items-center gap-2">
+      <i class="bi bi-bicycle fs-4 text-info"></i>
+      <div>
+        <div class="lh-1">MotoBooks</div>
+        <small class="fw-normal text-secondary" style="font-size:.7rem;">PKR · July–June</small>
+      </div>
+    </div>
+
+    <nav class="nav flex-column pb-4">
+      <div class="nav-section">Overview</div>
+      <a class="nav-link {% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}" href="{% url 'web:dashboard' %}">
+        <i class="bi bi-speedometer2"></i> Dashboard
+      </a>
+
+      <div class="nav-section">Operations</div>
+      <a class="nav-link {% if request.resolver_match.url_name == 'motorcycles' %}active{% endif %}" href="{% url 'web:motorcycles' %}">
+        <i class="bi bi-bicycle"></i> Motorcycles
+      </a>
+      <a class="nav-link {% if request.resolver_match.url_name == 'motorcycle_models' %}active{% endif %}" href="{% url 'web:motorcycle_models' %}">
+        <i class="bi bi-collection"></i> Models
+      </a>
+      <a class="nav-link {% if 'reservation' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'web:reservations' %}">
+        <i class="bi bi-bookmark-check"></i> Advance Booking Ledger
+      </a>
+      <a class="nav-link {% if 'po_' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'web:po_list' %}">
+        <i class="bi bi-cart-plus"></i> Purchase Orders
+      </a>
+      <a class="nav-link {% if 'grn' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'web:grn_list' %}">
+        <i class="bi bi-box-arrow-in-down"></i> Goods Received (GRN)
+      </a>
+      <a class="nav-link {% if 'bill' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'web:bill_list' %}">
+        <i class="bi bi-receipt-cutoff"></i> Supplier Bills
+      </a>
+      <a class="nav-link {% if 'invoice' in request.resolver_match.url_name or request.resolver_match.url_name == 'new_sale' %}active{% endif %}" href="{% url 'web:invoice_list' %}">
+        <i class="bi bi-file-earmark-text"></i> Sales Invoices
+      </a>
+      <a class="nav-link {% if 'general_book' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'web:general_book' %}">
+        <i class="bi bi-book"></i> General Book
+      </a>
+      <a class="nav-link {% if 'voucher' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'web:voucher_list' %}">
+        <i class="bi bi-journal-text"></i> Vouchers &amp; GL
+      </a>
+
+      <div class="nav-section">Financial Reports</div>
+      <a class="nav-link {% if request.resolver_match.url_name == 'trial_balance' %}active{% endif %}" href="{% url 'web:trial_balance' %}">
+        <i class="bi bi-clipboard-data"></i> Trial Balance
+      </a>
+      <a class="nav-link {% if request.resolver_match.url_name == 'profit_loss' %}active{% endif %}" href="{% url 'web:profit_loss' %}">
+        <i class="bi bi-graph-up-arrow"></i> Profit &amp; Loss
+      </a>
+      <a class="nav-link {% if request.resolver_match.url_name == 'balance_sheet' %}active{% endif %}" href="{% url 'web:balance_sheet' %}">
+        <i class="bi bi-bank"></i> Balance Sheet
+      </a>
+      <a class="nav-link {% if request.resolver_match.url_name == 'cash_ledger' %}active{% endif %}" href="{% url 'web:cash_ledger' %}">
+        <i class="bi bi-cash-stack"></i> Cash Ledger
+      </a>
+      <a class="nav-link {% if request.resolver_match.url_name == 'party_ledger' %}active{% endif %}" href="{% url 'web:party_ledger' %}">
+        <i class="bi bi-person-lines-fill"></i> Party Ledger
+      </a>
+      <a class="nav-link {% if request.resolver_match.url_name == 'bank_ledger' %}active{% endif %}" href="{% url 'web:bank_ledger' %}">
+        <i class="bi bi-bank2"></i> Bank Ledger
+      </a>
+      <a class="nav-link {% if request.resolver_match.url_name == 'purchased_accounts' %}active{% endif %}" href="{% url 'web:purchased_accounts' %}">
+        <i class="bi bi-bag-check"></i> Purchased Accounts
+      </a>
+      <a class="nav-link {% if request.resolver_match.url_name == 'stock_reports' %}active{% endif %}" href="{% url 'web:stock_reports' %}">
+        <i class="bi bi-bar-chart-line"></i> Reports
+      </a>
+      <a class="nav-link {% if request.resolver_match.url_name == 'ledger' %}active{% endif %}" href="{% url 'web:ledger' %}">
+        <i class="bi bi-list-columns-reverse"></i> Account Ledger
+      </a>
+      {% for cl in sidebar_custom_ledgers %}
+        <a class="nav-link {% if request.resolver_match.url_name == 'custom_ledger' and request.resolver_match.kwargs.account_id == cl.id %}active{% endif %}" href="{% url 'web:custom_ledger' cl.id %}">
+          <i class="bi bi-journal-bookmark"></i> <span class="text-truncate">{{ cl.name }}</span>
+        </a>
+      {% endfor %}
+      <a class="nav-link {% if request.resolver_match.url_name == 'ledger_create' %}active{% endif %}" href="{% url 'web:ledger_create' %}?next=ledger">
+        <i class="bi bi-plus-circle text-info"></i> Create Ledger
+      </a>
+
+      <div class="nav-section">Master Data</div>
+      <a class="nav-link {% if request.resolver_match.url_name == 'parties' %}active{% endif %}" href="{% url 'web:parties' %}">
+        <i class="bi bi-people"></i> Customers &amp; Suppliers
+      </a>
+      <a class="nav-link" href="/admin/" target="_blank">
+        <i class="bi bi-sliders"></i> Django Admin
+      </a>
+    </nav>
+  </aside>
+
+  <div class="main-wrap">
+    <header class="topbar d-flex justify-content-between align-items-center no-print">
+      <div class="fw-semibold text-secondary">{% block page_heading %}Dashboard{% endblock %}</div>
+      <div class="d-flex align-items-center gap-3">
+        <span class="small text-muted">
+          <i class="bi bi-person-circle me-1"></i>{{ request.user.full_name|default:request.user.username }}
+        </span>
+        <form method="post" action="{% url 'web:logout' %}" class="d-inline">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-sm btn-outline-secondary">
+            <i class="bi bi-box-arrow-right"></i> Logout
+          </button>
+        </form>
+      </div>
+    </header>
+
+    <main class="p-4 flex-grow-1">
+      {% if messages %}
+        <div class="no-print">
+          {% for message in messages %}
+            <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags|default:'info' }}{% endif %} alert-dismissible fade show py-2" role="alert">
+              {{ message }}
+              <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

@@ -1,0 +1,225 @@
+{% extends "base.html" %}
+{% load accounting_tags %}
+{% block title %}Dashboard{% endblock %}
+{% block page_heading %}Dashboard{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h4 class="fw-bold mb-0">Business Snapshot</h4>
+    <div class="text-muted small">Posted transactions &amp; live perpetual inventory · {{ month_name }}</div>
+  </div>
+  <div class="d-flex flex-wrap align-items-center gap-2">
+    <a href="{% url 'web:new_sale' %}" class="btn btn-primary fw-semibold">
+      <i class="bi bi-plus-circle me-1"></i> New Sale
+    </a>
+    <a href="{% url 'web:po_create' %}" class="btn btn-outline-primary fw-semibold">
+      <i class="bi bi-cart-plus me-1"></i> New Order
+    </a>
+    <a href="{% url 'web:grn_create' %}" class="btn btn-outline-secondary">
+      <i class="bi bi-box-arrow-in-down me-1"></i> Receive Stock
+    </a>
+    {% if can_erase_data %}
+      <button type="button" class="btn btn-outline-danger fw-semibold" data-bs-toggle="modal" data-bs-target="#eraseAllDataModal">
+        <i class="bi bi-trash3 me-1"></i> Erase All Data
+      </button>
+    {% endif %}
+    {% if recon.all_ok %}
+      <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2">
+        <i class="bi bi-shield-check me-1"></i> Books Reconciled
+      </span>
+    {% else %}
+      <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-3 py-2">
+        <i class="bi bi-exclamation-triangle me-1"></i> Check Reconciliation
+      </span>
+    {% endif %}
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-md-6 col-xl-3">
+    <div class="card p-3 h-100">
+      <div class="text-muted small mb-1"><i class="bi bi-bicycle me-1"></i>Motorcycles</div>
+      <div class="kpi-value">{{ mc_counts.in_stock }} <span class="fs-6 fw-normal text-muted">in stock</span></div>
+      <div class="small text-muted mt-1">
+        <span class="text-warning-emphasis fw-semibold">{{ mc_counts.reserved }}</span> reserved ·
+        <span class="text-primary fw-semibold">{{ mc_counts.sold }}</span> sold
+      </div>
+    </div>
+  </div>
+  <div class="col-md-6 col-xl-3">
+    <div class="card p-3 h-100">
+      <div class="text-muted small mb-1"><i class="bi bi-tools me-1"></i>Spare Parts (FIFO)</div>
+      <div class="kpi-value">{{ sp_fifo_value|pkr }}</div>
+      <div class="small text-muted mt-1">
+        {{ sp_total_items }} active items ·
+        <span class="{% if sp_low_stock_count %}text-danger fw-semibold{% endif %}">{{ sp_low_stock_count }} low stock</span>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-6 col-xl-3">
+    <div class="card p-3 h-100">
+      <div class="text-muted small mb-1"><i class="bi bi-graph-up-arrow me-1"></i>{{ month_name }} Sales</div>
+      <div class="kpi-value">{{ month_pl.total_income|pkr }}</div>
+      <div class="small text-muted mt-1">
+        Gross Profit: <span class="fw-semibold {% if month_pl.gross_profit >= 0 %}text-success{% else %}text-danger{% endif %}">{{ month_pl.gross_profit|pkr }}</span>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-6 col-xl-3">
+    <div class="card p-3 h-100">
+      <div class="text-muted small mb-1"><i class="bi bi-wallet2 me-1"></i>Receivables / Payables</div>
+      <div class="kpi-value text-primary">{{ ar_balance|pkr }}</div>
+      <div class="small text-muted mt-1">
+        AP: <span class="fw-semibold text-dark">{{ ap_balance|pkr }}</span> · Deposits: {{ advances|pkr }}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-lg-5">
+    <div class="card h-100">
+      <div class="card-header bg-white fw-semibold d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-shield-check text-primary me-1"></i> GL Reconciliation</span>
+        <span class="small text-muted">GRNI: {{ grni|pkr }}</span>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-sm mb-0 align-middle">
+          <thead><tr><th>Check</th><th class="num">Subledger</th><th class="num">GL</th><th>Status</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>Trial Balance</td>
+              <td class="num">{{ recon.trial_balance_dr|pkr }}</td>
+              <td class="num">{{ recon.trial_balance_cr|pkr }}</td>
+              <td>{% if recon.trial_balance_ok %}<span class="badge bg-success-subtle text-success">OK</span>{% else %}<span class="badge bg-danger">DIFF</span>{% endif %}</td>
+            </tr>
+            <tr>
+              <td>Balance Sheet</td>
+              <td class="num">{{ recon.assets_total|pkr }}</td>
+              <td class="num">{{ recon.total_l_plus_e|pkr }}</td>
+              <td>{% if recon.balance_sheet_ok %}<span class="badge bg-success-subtle text-success">OK</span>{% else %}<span class="badge bg-danger">DIFF</span>{% endif %}</td>
+            </tr>
+            <tr>
+              <td>Motorcycle Stock</td>
+              <td class="num">{{ recon.mc_subledger_value|pkr }}</td>
+              <td class="num">{{ recon.mc_gl_value|pkr }}</td>
+              <td>{% if recon.mc_reconciled %}<span class="badge bg-success-subtle text-success">OK</span>{% else %}<span class="badge bg-danger">DIFF</span>{% endif %}</td>
+            </tr>
+            <tr>
+              <td>Spare Parts (FIFO)</td>
+              <td class="num">{{ recon.sp_fifo_value|pkr }}</td>
+              <td class="num">{{ recon.sp_gl_value|pkr }}</td>
+              <td>{% if recon.sp_reconciled %}<span class="badge bg-success-subtle text-success">OK</span>{% else %}<span class="badge bg-danger">DIFF</span>{% endif %}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-7">
+    <div class="card h-100">
+      <div class="card-header bg-white fw-semibold d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-journal-text text-primary me-1"></i> Recent Vouchers</span>
+        <a href="{% url 'web:voucher_list' %}" class="btn btn-sm btn-outline-primary">View all</a>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-sm table-hover mb-0 align-middle">
+          <thead><tr><th>Number</th><th>Date</th><th>Type</th><th class="num">Amount</th><th>Status</th></tr></thead>
+          <tbody>
+            {% for v in recent_vouchers %}
+              <tr>
+                <td><a href="{% url 'web:voucher_detail' v.pk %}" class="text-decoration-none fw-semibold">{{ v.voucher_number }}</a></td>
+                <td>{{ v.voucher_date|date:"Y-m-d" }}</td>
+                <td class="small">{{ v.voucher_type }}</td>
+                <td class="num">{{ v.total_debit|pkr }}</td>
+                <td><span class="badge {{ v.status|status_badge }}">{{ v.status }}</span></td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="5" class="text-center text-muted py-4">No posted vouchers yet. Record a GRN to get started.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header bg-white fw-semibold d-flex justify-content-between align-items-center">
+    <span><i class="bi bi-exclamation-circle text-warning me-1"></i> Low-Stock Spare Parts</span>
+    <a href="{% url 'web:grn_list' %}?type=spare_part" class="btn btn-sm btn-outline-secondary">Open GRN Spare Parts</a>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm mb-0 align-middle">
+      <thead><tr><th>Item Code</th><th>Name</th><th>Category</th><th class="num">On Hand</th><th class="num">Reorder Level</th></tr></thead>
+      <tbody>
+        {% for p in low_stock_parts %}
+          <tr>
+            <td class="fw-semibold">{{ p.item_code }}</td>
+            <td>{{ p.name }}</td>
+            <td>{{ p.category.name }}</td>
+            <td class="num text-danger fw-semibold">{{ p.quantity_on_hand }} {{ p.uom.code }}</td>
+            <td class="num">{{ p.reorder_level }} {{ p.uom.code }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5" class="text-center text-muted py-3">No spare parts are below reorder level.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if can_erase_data %}
+<!-- Erase All Data Warning Modal -->
+<div class="modal fade no-print" id="eraseAllDataModal" tabindex="-1" aria-labelledby="eraseAllDataLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content border-danger">
+      <form method="post" action="{% url 'web:erase_all_data' %}">
+        {% csrf_token %}
+        <div class="modal-header bg-danger text-white">
+          <h5 class="modal-title fw-bold" id="eraseAllDataLabel">
+            <i class="bi bi-exclamation-triangle-fill me-2"></i>Warning: Erase All Entered Data
+          </h5>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div class="alert alert-danger py-2 small mb-3">
+            <strong>All entered data will be permanently erased.</strong> This action cannot be undone.
+          </div>
+          <p class="small fw-semibold mb-1 text-danger">The following will be erased:</p>
+          <ul class="small text-muted mb-3">
+            <li>All Sales Invoices, Sales Returns &amp; Advance Bookings</li>
+            <li>All Purchase Orders, GRNs, Supplier Bills &amp; Purchase Returns</li>
+            <li>All Motorcycles/Stock units &amp; Spare Part stock/FIFO movements</li>
+            <li>All Cash, Bank, Party, General Book &amp; GL Vouchers / Entries</li>
+            <li>All Payments, Allocations, Opening Balances &amp; Audit Logs</li>
+            <li>Document numbers reset back to <code>1</code></li>
+          </ul>
+          <p class="small fw-semibold mb-1 text-success">Kept safe (software will NOT be harmed):</p>
+          <ul class="small text-muted mb-3">
+            <li>User logins, Chart of Accounts, Cash &amp; Bank accounts, Tax Codes</li>
+            <li>Fiscal Years, Accounting Periods &amp; Company Settings</li>
+            <li>Motorcycle Models, Spare Part catalog (stock set to 0), Suppliers &amp; Customers</li>
+            <li>All PostgreSQL integrity triggers</li>
+          </ul>
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="confirmEraseCheckbox" name="confirm_erase" value="YES" onchange="document.getElementById('confirmEraseSubmitBtn').disabled = !this.checked;">
+            <label class="form-check-label small fw-semibold" for="confirmEraseCheckbox">
+              Yes, I understand all entered data will be permanently erased.
+            </label>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" id="confirmEraseSubmitBtn" class="btn btn-danger fw-semibold" disabled>
+            <i class="bi bi-trash3-fill me-1"></i> Yes, Erase All Data
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

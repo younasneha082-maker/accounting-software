@@ -1,0 +1,249 @@
+{% extends "base.html" %}
+{% block title %}Receive Against Orders{% endblock %}
+{% block page_heading %}Receive Against Open Orders (FIFO Price Allocation){% endblock %}
+
+{% block content %}
+<div class="card shadow-sm" style="max-width: 960px;">
+  <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+    <div>
+      <h5 class="fw-bold mb-0"><i class="bi bi-box-arrow-in-down text-success me-1"></i> FIFO Order Receiving</h5>
+      <div class="text-muted small">
+        Prices are automatically pulled from your <strong>oldest open Purchase Order first</strong> and posted to the assigned <strong>Supplier Party Ledger</strong>.
+      </div>
+    </div>
+    <a href="{% url 'web:po_list' %}" class="btn btn-sm btn-outline-secondary">Back to Orders</a>
+  </div>
+
+  <div class="card-body p-4">
+    <form method="post">
+      {% csrf_token %}
+      <div class="row g-3 mb-3">
+        <div class="col-md-4">
+          <label class="form-label small fw-semibold" for="rcv_supplier_id">Supplier *</label>
+          <select id="rcv_supplier_id" name="supplier_id" class="form-select form-select-sm" onchange="fetchAllocationPreview()" required>
+            {% for s in suppliers %}
+              <option value="{{ s.id }}" {% if prefill_supplier_id %}{% if s.id|stringformat:"s" == prefill_supplier_id %}selected{% endif %}{% elif s.name == 'Atlas Honda' %}selected{% endif %}>{{ s.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label small fw-semibold">Receipt Date *</label>
+          <input type="date" name="receipt_date" value="{{ today }}" class="form-control form-control-sm" required>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label small fw-semibold" for="rcv_item_type">Item Type</label>
+          <select id="rcv_item_type" name="item_type" class="form-select form-select-sm" onchange="toggleRcvMode()">
+            <option value="MOTORCYCLE_VARIANT" {% if prefill_item_type != 'SPARE_PART' %}selected{% endif %}>Bikes (Motorcycles)</option>
+            <option value="SPARE_PART" {% if prefill_item_type == 'SPARE_PART' %}selected{% endif %}>Spare Parts</option>
+          </select>
+        </div>
+        <div class="col-md-2">
+          <label class="form-label small fw-semibold">Challan / DO #</label>
+          <input type="text" name="delivery_note_ref" class="form-control form-control-sm">
+        </div>
+      </div>
+
+      <!-- Bike Selection -->
+      <div id="rcv-bike-section" class="border rounded p-3 bg-light-subtle mb-3">
+        <div class="row g-3 mb-3">
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold" for="rcv_variant_id">Bike Model / Variant *</label>
+            <select id="rcv_variant_id" name="variant_id" class="form-select form-select-sm" onchange="renderRcvBikes(); fetchAllocationPreview();">
+              <option value="">Select model...</option>
+              {% for v in variants %}
+                <option value="{{ v.id }}" data-color="{{ v.default_color }}" {% if v.id|stringformat:"s" == prefill_variant_id %}selected{% endif %}>
+                  {{ v.model.brand.name }} {{ v.model.name }} {{ v.name }} ({{ v.model_year }}){% if v.default_color %} — {{ v.default_color }}{% endif %}
+                </option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold" for="rcv_qty">Number of Bikes Received *</label>
+            <input type="number" step="1" min="1" max="100" id="rcv_qty" name="qty" value="{% if prefill_item_type == 'MOTORCYCLE_VARIANT' %}{{ prefill_qty }}{% else %}1{% endif %}" class="form-control form-control-sm text-end fw-semibold" oninput="renderRcvBikes(); fetchAllocationPreview();">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold">Warranty Provider</label>
+            <input type="text" name="warranty_provider" class="form-control form-control-sm" placeholder="Optional">
+          </div>
+        </div>
+
+        <div id="rcv-bikes-container" class="d-flex flex-column gap-2"></div>
+      </div>
+
+      <!-- Spare Part Selection -->
+      <div id="rcv-sp-section" class="border rounded p-3 bg-light-subtle mb-3" style="display:none;">
+        <div class="row g-3">
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold" for="rcv_sp_code">Spare Part Code *</label>
+            <input type="text" id="rcv_sp_code" name="spare_part_code" value="{{ prefill_sp_code }}" list="rcv-sp-codes" class="form-control form-control-sm font-monospace text-uppercase" onchange="lookupRcvSp('code')">
+            <datalist id="rcv-sp-codes">
+              {% for p in spare_parts %}<option value="{{ p.item_code }}">{{ p.name }}</option>{% endfor %}
+            </datalist>
+          </div>
+          <div class="col-md-5">
+            <label class="form-label small fw-semibold" for="rcv_sp_name">Spare Part Name *</label>
+            <input type="text" id="rcv_sp_name" name="spare_part_name" value="{{ prefill_sp_name }}" list="rcv-sp-names" class="form-control form-control-sm" onchange="lookupRcvSp('name')">
+            <datalist id="rcv-sp-names">
+              {% for p in spare_parts %}<option value="{{ p.name }}">{{ p.item_code }}</option>{% endfor %}
+            </datalist>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold" for="rcv_sp_qty">Quantity Received *</label>
+            <input type="number" step="0.001" min="0.001" id="rcv_sp_qty" name="sp_qty" value="{% if prefill_item_type == 'SPARE_PART' %}{{ prefill_qty }}{% else %}1{% endif %}" class="form-control form-control-sm text-end" oninput="fetchAllocationPreview()">
+          </div>
+          <input type="hidden" id="rcv_sp_id" name="spare_part_id" value="{{ prefill_sp_id }}">
+        </div>
+      </div>
+
+      <!-- Live FIFO Price Allocation Preview -->
+      <div id="alloc-preview-box" class="border rounded p-3 mb-3" style="display:none;">
+        <div class="fw-semibold small text-uppercase text-secondary mb-2">
+          <i class="bi bi-layers text-primary me-1"></i> Automatic FIFO Order Price Allocation Preview
+        </div>
+        <div id="alloc-preview-body"></div>
+      </div>
+
+      <div class="mb-4">
+        <label class="form-label small fw-semibold">Notes</label>
+        <input type="text" name="notes" class="form-control form-control-sm" placeholder="Optional remarks">
+      </div>
+
+      <div class="d-flex justify-content-end gap-2">
+        <a href="{% url 'web:po_list' %}" class="btn btn-outline-secondary">Cancel</a>
+        <button type="submit" id="rcv-submit-btn" class="btn btn-success px-4 fw-semibold">
+          <i class="bi bi-check-circle me-1"></i> Receive &amp; Post to Supplier Ledger
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<datalist id="rcv-colors">
+  <option value="Red"><option value="Black"><option value="Blue"><option value="Silver"><option value="White"><option value="Grey">
+</datalist>
+
+<script>
+function toggleRcvMode() {
+  const isBike = document.getElementById('rcv_item_type').value === 'MOTORCYCLE_VARIANT';
+  document.getElementById('rcv-bike-section').style.display = isBike ? 'block' : 'none';
+  document.getElementById('rcv-sp-section').style.display = isBike ? 'none' : 'block';
+  renderRcvBikes();
+  fetchAllocationPreview();
+}
+
+function renderRcvBikes() {
+  const container = document.getElementById('rcv-bikes-container');
+  if (document.getElementById('rcv_item_type').value !== 'MOTORCYCLE_VARIANT') {
+    container.innerHTML = '';
+    return;
+  }
+  const qty = Math.min(100, Math.max(1, parseInt(document.getElementById('rcv_qty').value, 10) || 1));
+  const vSel = document.getElementById('rcv_variant_id');
+  const defColor = (vSel.options[vSel.selectedIndex]?.dataset?.color || '').replace(/"/g, '&quot;');
+
+  const prevC = Array.from(container.querySelectorAll('input[name="bike_color"]')).map(el => el.value);
+  const prevCh = Array.from(container.querySelectorAll('input[name="bike_chassis"]')).map(el => el.value);
+  const prevEn = Array.from(container.querySelectorAll('input[name="bike_engine"]')).map(el => el.value);
+
+  let html = '';
+  for (let i = 0; i < qty; i++) {
+    html += `
+      <div class="row g-2 align-items-end border rounded p-2 bg-white">
+        <div class="col-md-1 text-center fw-bold small text-primary pb-1">#${i + 1}</div>
+        <div class="col-md-3">
+          <label class="form-label small mb-1">Color *</label>
+          <input type="text" name="bike_color" list="rcv-colors" value="${(prevC[i] || defColor).replace(/"/g, '&quot;')}" class="form-control form-control-sm" required>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label small mb-1">Chassis Number *</label>
+          <input type="text" name="bike_chassis" value="${(prevCh[i] || '').replace(/"/g, '&quot;')}" class="form-control form-control-sm font-monospace text-uppercase" required>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label small mb-1">Engine Number *</label>
+          <input type="text" name="bike_engine" value="${(prevEn[i] || '').replace(/"/g, '&quot;')}" class="form-control form-control-sm font-monospace text-uppercase" required>
+        </div>
+      </div>`;
+  }
+  container.innerHTML = html;
+}
+
+async function lookupRcvSp(mode) {
+  const codeEl = document.getElementById('rcv_sp_code');
+  const nameEl = document.getElementById('rcv_sp_name');
+  const idEl = document.getElementById('rcv_sp_id');
+  idEl.value = '';
+  const val = (mode === 'code' ? codeEl.value : nameEl.value).trim();
+  if (!val) {
+    fetchAllocationPreview();
+    return;
+  }
+  const param = mode === 'code' ? `code=${encodeURIComponent(val)}` : `name=${encodeURIComponent(val)}`;
+  const resp = await fetch(`{% url 'web:spare_part_lookup' %}?${param}`);
+  const data = await resp.json();
+  if (resp.ok && data.found) {
+    idEl.value = data.id;
+    codeEl.value = data.item_code;
+    nameEl.value = data.name;
+    fetchAllocationPreview();
+  }
+}
+
+async function fetchAllocationPreview() {
+  const box = document.getElementById('alloc-preview-box');
+  const body = document.getElementById('alloc-preview-body');
+  const supId = document.getElementById('rcv_supplier_id').value;
+  const itemType = document.getElementById('rcv_item_type').value;
+  const params = new URLSearchParams({ supplier_id: supId, item_type: itemType });
+
+  if (itemType === 'MOTORCYCLE_VARIANT') {
+    const vid = document.getElementById('rcv_variant_id').value;
+    const qty = document.getElementById('rcv_qty').value;
+    if (!supId || !vid || !qty) { box.style.display = 'none'; return; }
+    params.set('variant_id', vid);
+    params.set('qty', qty);
+  } else {
+    const pid = document.getElementById('rcv_sp_id').value;
+    const pcode = document.getElementById('rcv_sp_code').value;
+    const qty = document.getElementById('rcv_sp_qty').value;
+    if (!supId || (!pid && !pcode) || !qty) { box.style.display = 'none'; return; }
+    if (pid) params.set('spare_part_id', pid);
+    else params.set('spare_part_code', pcode);
+    params.set('qty', qty);
+  }
+
+  try {
+    const resp = await fetch(`{% url 'web:po_allocation_preview' %}?${params.toString()}`);
+    const data = await resp.json();
+    box.style.display = 'block';
+    if (!resp.ok || !data.ok) {
+      body.innerHTML = `<div class="text-danger small">${data.error || 'Unable to preview allocation.'}</div>`;
+      return;
+    }
+    let rowsHtml = data.slices.map(s => `
+      <tr>
+        <td class="fw-semibold">${s.po_number}</td>
+        <td>${s.order_date}</td>
+        <td class="num">${parseFloat(s.qty)}</td>
+        <td class="num">PKR ${parseFloat(s.unit_price).toLocaleString('en-US',{minimumFractionDigits:2})}</td>
+        <td class="num fw-semibold">PKR ${parseFloat(s.subtotal).toLocaleString('en-US',{minimumFractionDigits:2})}</td>
+        <td class="num text-muted">${parseFloat(s.line_remaining_after)} left</td>
+      </tr>`).join('');
+    const warn = !data.sufficient
+      ? `<div class="alert alert-danger py-2 small mb-2">Only <strong>${parseFloat(data.total_available)}</strong> unit(s) open across orders (short by <strong>${parseFloat(data.shortage)}</strong>).</div>`
+      : '';
+    body.innerHTML = `${warn}
+      <table class="table table-sm mb-0 align-middle">
+        <thead><tr><th>Order #</th><th>Order Date</th><th class="num">Qty Taken</th><th class="num">Price</th><th class="num">Subtotal</th><th class="num">Remaining</th></tr></thead>
+        <tbody>${rowsHtml || '<tr><td colspan="6" class="text-muted text-center py-2">No open orders match this supplier &amp; item.</td></tr>'}</tbody>
+        <tfoot class="table-light fw-bold">
+          <tr><td colspan="2">Total Allocated</td><td class="num">${parseFloat(data.total_qty)}</td><td></td><td class="num">PKR ${parseFloat(data.total_amount).toLocaleString('en-US',{minimumFractionDigits:2})}</td><td></td></tr>
+        </tfoot>
+      </table>`;
+  } catch (err) {
+    box.style.display = 'none';
+  }
+}
+
+toggleRcvMode();
+</script>
+{% endblock %}

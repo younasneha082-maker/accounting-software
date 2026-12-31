@@ -1,0 +1,15 @@
+{% load accounting_tags %}
+{% for row in parts %}
+  <tr>
+    <td class="fw-semibold">{{ row.part.item_code }}</td>
+    <td>{{ row.part.name }}</td>
+    <td>{{ row.part.category.name }}</td>
+    <td class="num {% if row.part.is_low_stock %}text-danger fw-semibold{% endif %}">
+      {{ row.part.quantity_on_hand }} {{ row.part.uom.code }}
+    </td>
+    <td class="num text-muted">{{ row.part.reorder_level }} {{ row.part.uom.code }}</td>
+    <td class="num">{{ row.fifo_value|pkr }}</td>
+  </tr>
+{% empty %}
+  <tr><td colspan="6" class="text-center text-muted py-4">No spare parts found.</td></tr>
+{% endfor %}

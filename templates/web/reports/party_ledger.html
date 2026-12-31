@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% load accounting_tags %}
+{% block title %}Party Ledger{% endblock %}
+{% block page_heading %}Party Ledger (Suppliers){% endblock %}
+
+{% block content %}
+<div class="card mb-3 no-print">
+  <div class="card-body py-2">
+    <form method="get" class="row g-2 align-items-end">
+      <div class="col-md-4">
+        <label class="form-label small mb-0">Filter by Supplier</label>
+        <select name="party" class="form-select form-select-sm" onchange="this.form.submit()">
+          <option value="ALL" {% if selected_key == 'ALL' %}selected{% endif %}>All Suppliers</option>
+          {% for s in suppliers %}
+            <option value="{{ s.key }}" {% if selected_key == s.key %}selected{% endif %}>
+              {{ s.obj.name }}
+            </option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-auto">
+        <label class="form-label small mb-0">From</label>
+        <input type="date" name="start_date" value="{{ start_date|date:'Y-m-d' }}" class="form-control form-control-sm">
+      </div>
+      <div class="col-auto">
+        <label class="form-label small mb-0">To</label>
+        <input type="date" name="end_date" value="{{ end_date|date:'Y-m-d' }}" class="form-control form-control-sm">
+      </div>
+      <div class="col-auto">
+        <button class="btn btn-sm btn-primary" type="submit">Show</button>
+        <a href="{% url 'web:party_ledger' %}" class="btn btn-sm btn-outline-secondary">Show All</a>
+        <button class="btn btn-sm btn-outline-secondary" type="button" onclick="window.print()">
+          <i class="bi bi-printer"></i> Print
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div>
+      <span class="fw-bold"><i class="bi bi-person-lines-fill text-primary me-1"></i> {{ selected_label }}</span>
+      <span class="small text-muted ms-2">({{ rows|length }} record(s))</span>
+    </div>
+    <span class="small text-muted">Opening: <strong>{{ opening_balance|pkr }}</strong></span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm table-hover mb-0 align-middle">
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Supplier</th>
+          <th>Account</th>
+          <th>Ref / Receipt #</th>
+          <th>Model / Item</th>
+          <th>Voucher #</th>
+          <th class="num">Debit</th>
+          <th class="num">Credit</th>
+          <th class="num">Balance</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+          <tr>
+            <td>{{ r.line.voucher.voucher_date|date:"Y-m-d" }}</td>
+            <td>
+              <span class="fw-semibold">{{ r.party_name|default:"—" }}</span>
+            </td>
+            <td class="small text-muted">{{ r.line.account.code }} — {{ r.line.account.name }}</td>
+            <td class="fw-semibold">{% if r.receipt_no %}<code>{{ r.receipt_no }}</code>{% else %}—{% endif %}</td>
+            <td class="small">{{ r.bike_model|default:"—" }}</td>
+            <td><a href="{% url 'web:voucher_detail' r.line.voucher.pk %}" class="text-decoration-none">{{ r.line.voucher.voucher_number }}</a></td>
+            <td class="num">{% if r.line.debit %}{{ r.line.debit|pkr }}{% else %}—{% endif %}</td>
+            <td class="num text-success">{% if r.line.credit %}{{ r.line.credit|pkr }}{% else %}—{% endif %}</td>
+            <td class="num fw-semibold">{{ r.running_balance|pkr }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="9" class="text-center text-muted py-4">No ledger records found for this filter.</td></tr>
+        {% endfor %}
+      </tbody>
+      <tfoot class="table-light fw-bold">
+        <tr>
+          <td colspan="6">Totals / Net Balance</td>
+          <td class="num">{{ total_debit|pkr }}</td>
+          <td class="num text-success">{{ total_credit|pkr }}</td>
+          <td class="num">{{ closing_balance|pkr }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</div>
+{% endblock %}

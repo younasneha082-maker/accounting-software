@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% load accounting_tags %}
+{% block title %}Trial Balance{% endblock %}
+{% block page_heading %}Trial Balance{% endblock %}
+
+{% block content %}
+<div class="card mb-3 no-print">
+  <div class="card-body py-2">
+    <form method="get" class="row g-2 align-items-end">
+      <div class="col-md-3">
+        <label class="form-label small mb-0">Filter by Bank</label>
+        <select name="bank" class="form-select form-select-sm" onchange="this.form.submit()">
+          <option value="" {% if not selected_bank %}selected{% endif %}>All Accounts</option>
+          <option value="ALL_BANKS" {% if selected_bank == 'ALL_BANKS' %}selected{% endif %}>All Banks Only</option>
+          {% for b in bank_accounts %}
+            <option value="{{ b.id }}" {% if selected_bank == b.id|stringformat:"s" %}selected{% endif %}>
+              {{ b.bank_name|default:b.display_name }} ({{ b.account.code }})
+            </option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-auto">
+        <label class="form-label small mb-0">From</label>
+        <input type="date" name="start_date" value="{{ start_date|date:'Y-m-d' }}" class="form-control form-control-sm">
+      </div>
+      <div class="col-auto">
+        <label class="form-label small mb-0">To</label>
+        <input type="date" name="end_date" value="{{ end_date|date:'Y-m-d' }}" class="form-control form-control-sm">
+      </div>
+      <div class="col-auto">
+        <button class="btn btn-sm btn-primary" type="submit">Apply</button>
+        {% if selected_bank %}
+          <a href="{% url 'web:trial_balance' %}" class="btn btn-sm btn-outline-secondary">Reset</a>
+        {% endif %}
+        <button class="btn btn-sm btn-outline-secondary" type="button" onclick="window.print()">
+          <i class="bi bi-printer"></i> Print
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header bg-white d-flex justify-content-between align-items-center">
+    <span class="fw-bold">
+      Trial Balance{% if selected_bank_label %} — <span class="text-primary">{{ selected_bank_label }}</span>{% endif %}
+    </span>
+    {% if selected_bank %}
+      <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">Filtered Bank View</span>
+    {% elif data.balanced %}
+      <span class="badge bg-success-subtle text-success border border-success-subtle">Balanced</span>
+    {% else %}
+      <span class="badge bg-danger">Out of Balance</span>
+    {% endif %}
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm table-hover mb-0 align-middle">
+      <thead>
+        <tr>
+          <th>Code</th>
+          <th>Account Name</th>
+          <th>Type</th>
+          <th class="num">Debit Balance</th>
+          <th class="num">Credit Balance</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in data.rows %}
+          <tr>
+            <td><a href="{% url 'web:ledger' %}?account={{ row.account.id }}">{{ row.account.code }}</a></td>
+            <td>
+              <div>{{ row.account.name }}</div>
+              {% if row.supplier_breakdown %}
+                <div class="d-flex flex-wrap gap-1 mt-1">
+                  {% for sb in row.supplier_breakdown %}
+                    <a href="{% url 'web:party_ledger' %}?party=SUPPLIER:{{ sb.supplier_id }}" class="badge bg-info-subtle text-info-emphasis border border-info-subtle text-decoration-none fw-normal">
+                      {{ sb.supplier_name }}:
+                      <strong>{% if sb.balance_dr %}{{ sb.balance_dr|pkr }}{% else %}{{ sb.balance_cr|pkr }} Cr{% endif %}</strong>
+                    </a>
+                  {% endfor %}
+                </div>
+              {% endif %}
+            </td>
+            <td class="small text-muted">{{ row.account.account_type }}</td>
+            <td class="num">{% if row.balance_dr %}{{ row.balance_dr|pkr }}{% else %}—{% endif %}</td>
+            <td class="num">{% if row.balance_cr %}{{ row.balance_cr|pkr }}{% else %}—{% endif %}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5" class="text-center text-muted py-4">No posted ledger entries for this range.</td></tr>
+        {% endfor %}
+      </tbody>
+      <tfoot class="table-light fw-bold">
+        <tr>
+          <td colspan="3">Total</td>
+          <td class="num">{{ data.total_dr|pkr }}</td>
+          <td class="num">{{ data.total_cr|pkr }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</div>
+{% endblock %}

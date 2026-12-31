@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+{% load accounting_tags %}
+{% block title %}Create New Ledger{% endblock %}
+{% block page_heading %}Create New Ledger{% endblock %}
+
+{% block content %}
+<div class="card shadow-sm" style="max-width: 720px;">
+  <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+    <div>
+      <h5 class="fw-bold mb-0"><i class="bi bi-folder-plus text-primary me-1"></i> Create New Ledger</h5>
+      <div class="text-muted small">Saves permanently into PostgreSQL and becomes immediately available in General Book &amp; reports.</div>
+    </div>
+    <a href="{% url 'web:general_book' %}" class="btn btn-sm btn-outline-secondary">Back to General Book</a>
+  </div>
+
+  <div class="card-body p-4">
+    <form method="post">
+      {% csrf_token %}
+
+      <!-- Ledger Definition -->
+      <div class="small fw-semibold text-uppercase text-secondary mb-2">Ledger Details</div>
+      <div class="row g-3 mb-4">
+        <div class="col-md-6">
+          <label class="form-label small fw-semibold" for="ledger_name">Ledger Name *</label>
+          <input type="text" id="ledger_name" name="name" value="{{ prefill_name }}" class="form-control form-control-sm" placeholder="e.g. Fuel Expense, Shop Rent, Commission Income" required autofocus>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label small fw-semibold" for="account_type">Ledger Type *</label>
+          <select id="account_type" name="account_type" class="form-select form-select-sm" required>
+            {% for code, label in account_types %}
+              <option value="{{ code }}" {% if code == 'EXPENSE' %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label small fw-semibold" for="ledger_code">Code (optional)</label>
+          <input type="text" id="ledger_code" name="code" class="form-control form-control-sm font-monospace" placeholder="Auto-generated">
+        </div>
+        <div class="col-12">
+          <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" id="show_in_sidebar" name="show_in_sidebar" value="1" checked>
+            <label class="form-check-label small fw-semibold" for="show_in_sidebar">
+              Show this ledger in the left sidebar (like Cash Ledger &amp; Bank Transfer Ledger)
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- Optional First Entry (Amount, Person To/From, Payment Mode, Details) -->
+      <div class="border rounded p-3 bg-light-subtle mb-4">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <span class="small fw-semibold text-uppercase text-secondary">First Entry / Opening Transaction (Optional)</span>
+          <span class="small text-muted">Leave Amount at 0 to create an empty ledger</span>
+        </div>
+        <div class="row g-3">
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold" for="person">Person (To / From)</label>
+            <input type="text" id="person" name="person" class="form-control form-control-sm" placeholder="Who paid or received">
+          </div>
+          <div class="col-md-3" id="lc-single-amt-wrap">
+            <label class="form-label small fw-semibold" for="amount">Amount (PKR)</label>
+            <input type="number" step="0.01" min="0" id="amount" name="amount" value="0.00" class="form-control form-control-sm text-end">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold" for="entry_date">Date</label>
+            <input type="date" id="entry_date" name="entry_date" value="{{ today }}" class="form-control form-control-sm">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold" for="entry_type">Entry Type</label>
+            <select id="entry_type" name="entry_type" class="form-select form-select-sm" onchange="toggleLcEntryType()">
+              <option value="SPENT">Spent / Paid Out</option>
+              <option value="RECEIVED">Received In</option>
+              <option value="BOTH">Both (Received In &amp; Spent / Paid Out)</option>
+            </select>
+          </div>
+          <div class="col-12" id="lc-both-wrap" style="display:none;">
+            <div class="row g-2 border rounded p-2 bg-white">
+              <div class="col-md-3">
+                <label class="form-label small fw-semibold text-success mb-1">Received In (PKR)</label>
+                <input type="number" step="0.01" min="0" name="amount_in" value="0.00" class="form-control form-control-sm text-end">
+              </div>
+              <div class="col-md-3">
+                <label class="form-label small fw-semibold text-success mb-1">Received Details</label>
+                <input type="text" name="details_in" class="form-control form-control-sm" placeholder="Optional">
+              </div>
+              <div class="col-md-3">
+                <label class="form-label small fw-semibold text-danger mb-1">Spent / Paid Out (PKR)</label>
+                <input type="number" step="0.01" min="0" name="amount_out" value="0.00" class="form-control form-control-sm text-end">
+              </div>
+              <div class="col-md-3">
+                <label class="form-label small fw-semibold text-danger mb-1">Spent Details</label>
+                <input type="text" name="details_out" class="form-control form-control-sm" placeholder="Optional">
+              </div>
+            </div>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold" for="lc_pay_mode">Payment Mode</label>
+            <select id="lc_pay_mode" name="payment_mode" class="form-select form-select-sm" onchange="toggleLcMode()">
+              <option value="CASH">Cash Ledger</option>
+              <option value="BANK_TRANSFER">Bank Ledger</option>
+              <option value="CREDIT">Credit (Party)</option>
+            </select>
+          </div>
+          <div class="col-md-4" id="lc-cash-wrap">
+            <label class="form-label small fw-semibold">Cash Account</label>
+            <select name="cash_account_id" class="form-select form-select-sm">
+              {% for cb in cash_accounts %}<option value="{{ cb.id }}">{{ cb.display_name }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="col-md-4" id="lc-bank-wrap" style="display:none;">
+            <label class="form-label small fw-semibold">Bank Account</label>
+            <select name="bank_account_id" class="form-select form-select-sm">
+              {% for b in bank_accounts %}<option value="{{ b.id }}">{{ b.bank_name|default:b.display_name }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="col-md-4" id="lc-party-wrap" style="display:none;">
+            <label class="form-label small fw-semibold">Party (Customer / Supplier)</label>
+            <select name="party_key" class="form-select form-select-sm">
+              <option value="">Select party...</option>
+              {% if suppliers %}
+                <optgroup label="Suppliers">
+                  {% for s in suppliers %}<option value="{{ s.key }}">{{ s.obj.name }}</option>{% endfor %}
+                </optgroup>
+              {% endif %}
+              {% if customers %}
+                <optgroup label="Customers">
+                  {% for c in customers %}<option value="{{ c.key }}">{{ c.obj.name }}</option>{% endfor %}
+                </optgroup>
+              {% endif %}
+            </select>
+          </div>
+          <div class="col-12">
+            <label class="form-label small fw-semibold" for="details">Other Details / Where It Spent</label>
+            <input type="text" id="details" name="details" class="form-control form-control-sm" placeholder="Optional description, reference #, or remarks">
+          </div>
+        </div>
+      </div>
+
+      <div class="d-flex justify-content-end gap-2">
+        <a href="{% url 'web:general_book' %}" class="btn btn-outline-secondary">Cancel</a>
+        <button type="submit" name="next" value="general_book" class="btn btn-outline-primary">
+          Save &amp; Return to General Book
+        </button>
+        <button type="submit" name="next" value="ledger" class="btn btn-primary fw-semibold px-4">
+          <i class="bi bi-check-circle me-1"></i> Save &amp; Open Ledger
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+function toggleLcEntryType() {
+  const isBoth = document.getElementById('entry_type').value === 'BOTH';
+  document.getElementById('lc-both-wrap').style.display = isBoth ? 'block' : 'none';
+  document.getElementById('lc-single-amt-wrap').style.display = isBoth ? 'none' : 'block';
+}
+
+function toggleLcMode() {
+  const mode = document.getElementById('lc_pay_mode').value;
+  document.getElementById('lc-cash-wrap').style.display = mode === 'CASH' ? 'block' : 'none';
+  document.getElementById('lc-bank-wrap').style.display = mode === 'BANK_TRANSFER' ? 'block' : 'none';
+  document.getElementById('lc-party-wrap').style.display = mode === 'CREDIT' ? 'block' : 'none';
+}
+</script>
+{% endblock %}

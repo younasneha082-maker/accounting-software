@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% load accounting_tags %}
+{% block title %}Purchase Orders{% endblock %}
+{% block page_heading %}Purchase Orders (FIFO Receiving){% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div class="d-flex flex-wrap gap-2">
+    <div class="btn-group btn-group-sm">
+      <a href="{% url 'web:po_list' %}?type=all&status={{ filter_status }}" class="btn {% if filter_type == 'all' %}btn-primary{% else %}btn-outline-secondary{% endif %}">All Orders</a>
+      <a href="{% url 'web:po_list' %}?type=bike&status={{ filter_status }}" class="btn {% if filter_type == 'bike' %}btn-primary{% else %}btn-outline-secondary{% endif %}"><i class="bi bi-bicycle me-1"></i>Bike Orders</a>
+      <a href="{% url 'web:po_list' %}?type=spare_part&status={{ filter_status }}" class="btn {% if filter_type == 'spare_part' %}btn-primary{% else %}btn-outline-secondary{% endif %}"><i class="bi bi-tools me-1"></i>Spare Parts Orders</a>
+    </div>
+    <div class="btn-group btn-group-sm">
+      <a href="{% url 'web:po_list' %}?type={{ filter_type }}&status=all" class="btn {% if filter_status == 'all' %}btn-dark{% else %}btn-outline-secondary{% endif %}">All ({{ all_count }})</a>
+      <a href="{% url 'web:po_list' %}?type={{ filter_type }}&status=open" class="btn {% if filter_status == 'open' %}btn-warning text-dark{% else %}btn-outline-secondary{% endif %}">Open ({{ open_count }})</a>
+      <a href="{% url 'web:po_list' %}?type={{ filter_type }}&status=completed" class="btn {% if filter_status == 'completed' %}btn-success{% else %}btn-outline-secondary{% endif %}"><i class="bi bi-check-circle me-1"></i>Completed ({{ completed_count }})</a>
+    </div>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <a href="{% url 'web:motorcycles' %}?status=IN_STOCK" class="btn btn-sm btn-outline-primary">
+      <i class="bi bi-bicycle me-1"></i> View Bike Stock
+    </a>
+    <a href="{% url 'web:po_receive' %}" class="btn btn-sm btn-success fw-semibold">
+      <i class="bi bi-box-arrow-in-down me-1"></i> Receive Against Orders (FIFO)
+    </a>
+    <a href="{% url 'web:po_create' %}" class="btn btn-sm btn-primary fw-semibold">
+      <i class="bi bi-plus-lg me-1"></i> Place New Order
+    </a>
+  </div>
+</div>
+
+{% if records %}
+  <div class="d-flex flex-column gap-3">
+    {% for rec in records %}
+      {% with po=rec.po %}
+      <div class="card shadow-sm {% if po.status == 'COMPLETED' %}border-success-subtle{% endif %}">
+        <div class="card-header {% if po.status == 'COMPLETED' %}bg-success-subtle bg-opacity-25{% else %}bg-white{% endif %} d-flex flex-wrap justify-content-between align-items-center gap-2 py-2">
+          <div>
+            <a href="{% url 'web:po_detail' po.pk %}" class="fw-bold text-primary text-decoration-none">{{ po.po_number }}</a>
+            <span class="text-muted mx-1">·</span>
+            <span class="small">{{ po.order_date|date:"d M Y" }}</span>
+            <span class="text-muted mx-1">·</span>
+            <a href="{% url 'web:party_ledger' %}?party=SUPPLIER:{{ po.supplier.id }}" class="fw-semibold text-decoration-none">{{ po.supplier.name }}</a>
+            {% if po.expected_delivery_date %}
+              <span class="badge bg-light text-dark border ms-2">ETA: {{ po.expected_delivery_date|date:"d M Y" }}</span>
+            {% endif %}
+            {% if rec.grn_numbers %}
+              <span class="badge bg-light text-dark border ms-1">
+                <i class="bi bi-receipt me-1"></i>GRN: {{ rec.grn_numbers|join:", " }}
+              </span>
+            {% endif %}
+            {% if po.payment_mode == 'CASH' %}
+              <a href="{% url 'web:cash_ledger' %}" class="badge bg-success-subtle text-success border border-success-subtle text-decoration-none ms-1">
+                <i class="bi bi-cash-stack me-1"></i>CASH
+              </a>
+            {% elif po.payment_mode == 'BANK_TRANSFER' %}
+              <a href="{% url 'web:bank_ledger' %}{% if po.cash_bank_account_id %}?account={{ po.cash_bank_account_id }}{% endif %}" class="badge bg-info-subtle text-info-emphasis border border-info-subtle text-decoration-none ms-1">
+                <i class="bi bi-bank me-1"></i>BANK{% if po.cash_bank_account %}: {{ po.cash_bank_account.bank_name|default:po.cash_bank_account.display_name }}{% endif %}
+              </a>
+            {% else %}
+              <a href="{% url 'web:party_ledger' %}?party=SUPPLIER:{{ po.supplier.id }}" class="badge bg-light text-secondary border text-decoration-none ms-1">
+                <i class="bi bi-clock-history me-1"></i>CREDIT
+              </a>
+            {% endif %}
+          </div>
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <span class="small text-muted">
+              Ordered: <strong>{{ rec.ordered_total|qty }}</strong>
+            </span>
+            <span class="fw-bold small ms-2">{{ po.total_amount|pkr }}</span>
+            <span class="badge {% if po.status == 'COMPLETED' %}bg-success text-white{% elif po.status == 'PARTIALLY_RECEIVED' %}bg-warning-subtle text-warning-emphasis border border-warning-subtle{% else %}bg-primary-subtle text-primary border border-primary-subtle{% endif %}">
+              {% if po.status == 'COMPLETED' %}<i class="bi bi-check-circle-fill me-1"></i>{% endif %}{{ po.status }}
+            </span>
+            {% if rec.has_bike and rec.received_total > 0 %}
+              <a href="{% url 'web:motorcycles' %}?q={{ po.po_number }}" class="btn btn-sm btn-outline-success py-0 px-2">
+                <i class="bi bi-bicycle me-1"></i>In Stock
+              </a>
+            {% endif %}
+            <a href="{% url 'web:po_detail' po.pk %}" class="btn btn-sm btn-outline-secondary py-0 px-2">
+              <i class="bi bi-printer me-1"></i>Print
+            </a>
+          </div>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-sm mb-0 align-middle">
+            <thead>
+              <tr>
+                {% if rec.has_bike %}
+                  <th>Model</th>
+                  <th>Color</th>
+                {% else %}
+                  <th>Item</th>
+                {% endif %}
+                <th class="num">Ordered</th>
+                <th class="num">Unit Price</th>
+                <th class="num">Line Total</th>
+                <th class="text-end">Status / Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for item in rec.lines %}
+                {% with ln=item.line %}
+                <tr>
+                  {% if ln.variant %}
+                    <td><strong>{{ ln.variant.model.name }}</strong></td>
+                    <td>{{ ln.variant.default_color|default:"—" }}</td>
+                  {% elif rec.has_bike %}
+                    <td colspan="2">
+                      <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle me-1">Part</span>
+                      <strong>{{ ln.spare_part.item_code }} — {{ ln.spare_part.name }}</strong>
+                    </td>
+                  {% else %}
+                    <td>
+                      <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle me-1">Part</span>
+                      <strong>{{ ln.spare_part.item_code }} — {{ ln.spare_part.name }}</strong>
+                    </td>
+                  {% endif %}
+                  <td class="num">{{ ln.ordered_qty|qty }}</td>
+                  <td class="num">{{ ln.unit_price|pkr }}</td>
+                  <td class="num fw-semibold">{{ item.line_total|pkr }}</td>
+                  <td class="text-end">
+                    {% if item.line_status == 'COMPLETED' %}
+                      <span class="badge bg-success-subtle text-success border border-success-subtle">
+                        <i class="bi bi-check-circle-fill me-1"></i>COMPLETED
+                      </span>
+                    {% elif item.receive_url %}
+                      <span class="badge {% if item.line_status == 'PARTIAL' %}bg-warning-subtle text-warning-emphasis border border-warning-subtle{% else %}bg-light text-secondary border{% endif %} me-1">
+                        {{ item.line_status }}
+                      </span>
+                      <a href="{{ item.receive_url }}" class="btn btn-sm btn-outline-success py-0 px-2">
+                        <i class="bi bi-box-arrow-in-down me-1"></i>Receive
+                      </a>
+                    {% endif %}
+                  </td>
+                </tr>
+                {% endwith %}
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% if po.notes %}
+          <div class="card-footer bg-white py-1 small text-muted"><strong>Notes:</strong> {{ po.notes }}</div>
+        {% endif %}
+      </div>
+      {% endwith %}
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="card">
+    <div class="card-body text-center text-muted py-5">
+      {% if filter_status == 'completed' %}
+        No completed orders yet. Receive bikes or parts against an open order to mark it Completed and add them to stock.
+      {% else %}
+        No purchase orders placed yet.
+        <div class="mt-2"><a href="{% url 'web:po_create' %}" class="btn btn-sm btn-primary">Place First Order</a></div>
+      {% endif %}
+    </div>
+  </div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,464 @@
+{% extends "base.html" %}
+{% load accounting_tags %}
+{% block title %}Advance Booking Ledger{% endblock %}
+{% block page_heading %}Advance Booking Ledger{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-4">
+  <div class="col-lg-4">
+    <div class="card shadow-sm">
+      <div class="card-header bg-white fw-semibold">
+        <i class="bi bi-bookmark-plus text-primary me-1"></i> New Advance Booking
+      </div>
+      <div class="card-body">
+        <form method="post">
+          {% csrf_token %}
+
+          <!-- Customer Details -->
+          <div class="small fw-semibold text-uppercase text-secondary mb-1">Customer Details</div>
+          <div class="mb-2">
+            <select id="res_customer_sel" name="customer_id" class="form-select form-select-sm" onchange="fillResCustomer()">
+              <option value="">+ New Walk-in Customer</option>
+              {% for c in customers %}
+                <option value="{{ c.id }}" data-name="{{ c.name }}" data-phone="{{ c.phone }}" data-cnic="{{ c.cnic }}" data-address="{{ c.address }}">
+                  {{ c.name }} ({{ c.phone }})
+                </option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="row g-2 mb-2">
+            <div class="col-6">
+              <input type="text" id="res_cust_name" name="customer_name" class="form-control form-control-sm" placeholder="Customer Name *" required>
+            </div>
+            <div class="col-6">
+              <input type="text" id="res_cust_mobile" name="customer_mobile" class="form-control form-control-sm" placeholder="Mobile #" required>
+            </div>
+            <div class="col-6">
+              <input type="text" id="res_cust_cnic" name="customer_cnic" class="form-control form-control-sm" placeholder="CNIC (optional)">
+            </div>
+            <div class="col-6">
+              <input type="text" id="res_cust_addr" name="customer_address" class="form-control form-control-sm" placeholder="Address (optional)">
+            </div>
+          </div>
+
+          <!-- Bike Details -->
+          <div class="small fw-semibold text-uppercase text-secondary mt-3 mb-1">Bike Details</div>
+          <div class="mb-2">
+            <select name="motorcycle_id" class="form-select form-select-sm" required>
+              <option value="">Select in-stock motorcycle...</option>
+              {% for mc in available_motorcycles %}
+                <option value="{{ mc.id }}">
+                  {{ mc.variant.model.brand.name }} {{ mc.variant.model.name }} {{ mc.variant.name }} ({{ mc.variant.model_year }}) — {{ mc.color }} / {{ mc.chassis_number }}
+                </option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <!-- Cash / Credit / Bank Details -->
+          <div class="small fw-semibold text-uppercase text-secondary mt-3 mb-1">Payment / Ledger Details</div>
+          <div class="row g-2 mb-2">
+            <div class="col-6">
+              <label class="form-label small mb-0">Payment Mode</label>
+              <select id="res_pay_mode" name="payment_mode" class="form-select form-select-sm" onchange="toggleResPayMode()">
+                <option value="CASH">Cash (Cash Ledger)</option>
+                <option value="CREDIT">Credit (Party Ledger)</option>
+                <option value="BANK_TRANSFER">Bank Transfer</option>
+              </select>
+            </div>
+            <div class="col-6" id="res-cash-wrap">
+              <label class="form-label small mb-0">Cash Account</label>
+              <select name="cash_account_id" class="form-select form-select-sm">
+                {% for cb in cash_accounts %}
+                  <option value="{{ cb.id }}">{{ cb.display_name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-6" id="res-credit-wrap" style="display:none;">
+              <label class="form-label small mb-0">Party Ledger *</label>
+              <select id="res_party_ledger" name="party_ledger_customer_id" class="form-select form-select-sm" onchange="syncResParty()">
+                <option value="">Select party...</option>
+                {% for c in customers %}
+                  <option value="{{ c.id }}" data-name="{{ c.name }}" data-phone="{{ c.phone }}" data-cnic="{{ c.cnic }}" data-address="{{ c.address }}">{{ c.name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-6" id="res-bank-wrap" style="display:none;">
+              <label class="form-label small mb-0">Bank Account</label>
+              <select name="bank_account_id" class="form-select form-select-sm">
+                {% for b in bank_accounts %}
+                  <option value="{{ b.id }}">{{ b.bank_name|default:b.display_name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+          </div>
+
+          <div class="row g-2 mb-2">
+            <div class="col-6">
+              <label class="form-label small mb-0">Advance Amount *</label>
+              <input type="number" step="0.01" min="1" name="deposit_amount" class="form-control form-control-sm text-end" required>
+            </div>
+            <div class="col-6">
+              <label class="form-label small mb-0">Date</label>
+              <input type="date" name="reservation_date" value="{{ today }}" class="form-control form-control-sm">
+            </div>
+          </div>
+          <div class="mb-3">
+            <input type="text" name="notes" class="form-control form-control-sm" placeholder="Optional booking notes">
+          </div>
+          <button class="btn btn-primary btn-sm w-100 fw-semibold" type="submit">
+            <i class="bi bi-bookmark-check me-1"></i> Save Advance Booking
+          </button>
+          <div class="form-text small">Refundable advance posts directly to Cash, Party, or Bank Transfer Ledger.</div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-8">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+      <div class="btn-group btn-group-sm">
+        <a href="{% url 'web:reservations' %}" class="btn {% if not status_filter %}btn-primary{% else %}btn-outline-secondary{% endif %}">All</a>
+        <a href="{% url 'web:reservations' %}?status=ACTIVE" class="btn {% if status_filter == 'ACTIVE' %}btn-primary{% else %}btn-outline-secondary{% endif %}">Active</a>
+        <a href="{% url 'web:reservations' %}?status=CONVERTED" class="btn {% if status_filter == 'CONVERTED' %}btn-primary{% else %}btn-outline-secondary{% endif %}">Completed</a>
+        <a href="{% url 'web:reservations' %}?status=CANCELLED" class="btn {% if status_filter == 'CANCELLED' %}btn-primary{% else %}btn-outline-secondary{% endif %}">Cancelled</a>
+      </div>
+      <span class="small text-muted">Active Deposits Held: <strong class="text-primary">{{ total_active_deposits|pkr }}</strong></span>
+    </div>
+
+    <div class="card shadow-sm">
+      <div class="table-responsive">
+        <table class="table table-sm table-hover mb-0 align-middle">
+          <thead>
+            <tr>
+              <th>Booking #</th>
+              <th>Customer Details</th>
+              <th>Bike Details</th>
+              <th>Cash / Ledger</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in rows %}
+              {% with r=row.res %}
+              <tr>
+                <td>
+                  <div class="fw-semibold">{{ r.reservation_number }}</div>
+                  <div class="small text-muted">{{ r.reserved_at|date:"d M Y" }}</div>
+                </td>
+                <td class="small">
+                  <div class="fw-semibold">{{ r.customer.name }}</div>
+                  <div class="text-muted">{{ r.customer.phone }}</div>
+                  {% if r.customer.cnic %}<div class="text-muted">{{ r.customer.cnic }}</div>{% endif %}
+                </td>
+                <td class="small">
+                  <div class="fw-semibold">{{ r.motorcycle.variant.model.brand.name }} {{ r.motorcycle.variant.model.name }} {{ r.motorcycle.variant.name }} ({{ r.motorcycle.variant.model_year }})</div>
+                  <div class="text-muted">{{ r.motorcycle.color }} · <code>{{ r.motorcycle.chassis_number }}</code></div>
+                  <div class="text-muted">EN: <code>{{ r.motorcycle.engine_number }}</code></div>
+                </td>
+                <td class="small">
+                  <div class="fw-bold">{{ r.deposit_amount|pkr }}</div>
+                  {% if row.pay_account %}
+                    {% if row.pay_account.kind == 'BANK' %}
+                      <a href="{% url 'web:bank_ledger' %}?account={{ row.pay_account.id }}" class="text-decoration-none">
+                        <i class="bi bi-bank2"></i> {{ row.pay_account.bank_name|default:row.pay_account.display_name }}
+                      </a>
+                    {% else %}
+                      <a href="{% url 'web:cash_ledger' %}?account={{ row.pay_account.id }}" class="text-decoration-none text-success">
+                        <i class="bi bi-cash-stack"></i> {{ row.pay_account.display_name }}
+                      </a>
+                    {% endif %}
+                  {% elif row.is_credit_booking %}
+                    {% if ar_acct %}
+                      <a href="{% url 'web:ledger' %}?account={{ ar_acct.id }}" class="text-decoration-none text-primary">
+                        <i class="bi bi-journal-text"></i> Accounts Receivable
+                      </a>
+                    {% else %}
+                      <span class="text-primary">Credit (AR)</span>
+                    {% endif %}
+                  {% endif %}
+                  {% if r.receipt_voucher %}
+                    <div><a href="{% url 'web:voucher_detail' r.receipt_voucher.pk %}" class="text-muted small">{{ r.receipt_voucher.voucher_number }}</a></div>
+                  {% endif %}
+                </td>
+                <td>
+                  {% if r.status == 'CONVERTED' %}
+                    <span class="badge bg-success-subtle text-success border border-success-subtle">COMPLETED</span>
+                    {% if r.converted_invoice %}
+                      <div class="small mt-1">
+                        <a href="{% url 'web:invoice_detail' r.converted_invoice.pk %}" class="fw-semibold text-decoration-none">
+                          <i class="bi bi-file-earmark-text"></i> {{ r.converted_invoice.invoice_number }}
+                        </a>
+                      </div>
+                    {% endif %}
+                  {% else %}
+                    <span class="badge {{ r.status|status_badge }}">{{ r.status }}</span>
+                  {% endif %}
+                </td>
+                <td>
+                  <div class="d-flex flex-column gap-1">
+                    {% if r.status == 'ACTIVE' %}
+                      <button type="button" class="btn btn-sm btn-success py-0" data-bs-toggle="modal" data-bs-target="#completeModal{{ r.id }}">
+                        <i class="bi bi-check2-circle"></i> Complete Sale
+                      </button>
+                    {% endif %}
+                    <div class="d-flex gap-1">
+                      <button
+                        type="button"
+                        class="btn btn-sm btn-outline-primary py-0 px-2 flex-grow-1"
+                        data-bs-toggle="modal"
+                        data-bs-target="#editResModal"
+                        data-action="{% url 'web:reservation_edit' r.pk %}"
+                        data-number="{{ r.reservation_number }}"
+                        data-status="{{ r.status }}"
+                        data-cust-name="{{ r.customer.name }}"
+                        data-cust-phone="{{ r.customer.phone }}"
+                        data-cust-cnic="{{ r.customer.cnic }}"
+                        data-cust-addr="{{ r.customer.address }}"
+                        data-expires="{{ r.expires_at|date:'Y-m-d' }}"
+                        data-notes="{{ r.cancel_reason }}"
+                        onclick="openEditResModal(this)"
+                      >
+                        <i class="bi bi-pencil"></i> Edit
+                      </button>
+                      {% if r.status != 'CONVERTED' %}
+                        <form method="post" action="{% url 'web:reservation_delete' r.pk %}" class="d-inline" onsubmit="return confirm('Delete booking {{ r.reservation_number|escapejs }}{% if r.status == 'ACTIVE' %}? Its advance will be refunded and the bike released.{% else %}?{% endif %}');">
+                          {% csrf_token %}
+                          <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-2" title="Delete booking">
+                            <i class="bi bi-trash"></i>
+                          </button>
+                        </form>
+                      {% endif %}
+                    </div>
+                    {% if r.status == 'ACTIVE' %}
+                      <form method="post" action="{% url 'web:reservation_cancel' r.pk %}" class="d-flex gap-1">
+                        {% csrf_token %}
+                        <input type="hidden" name="cash_bank_account_id" value="{% if row.pay_account %}{{ row.pay_account.id }}{% elif row.is_credit_booking %}{% else %}{{ cash_bank_accounts.0.id }}{% endif %}">
+                        <input type="hidden" name="reason" value="Booking cancelled & refunded">
+                        <button class="btn btn-sm btn-outline-danger py-0 w-100" type="submit">Cancel &amp; Refund</button>
+                      </form>
+                    {% endif %}
+                  </div>
+
+                  {% if r.status == 'ACTIVE' %}
+                    <!-- Complete Sale Modal -->
+                    <div class="modal fade" id="completeModal{{ r.id }}" tabindex="-1">
+                      <div class="modal-dialog">
+                        <div class="modal-content">
+                          <form method="post" action="{% url 'web:reservation_complete' r.pk %}">
+                            {% csrf_token %}
+                            <div class="modal-header py-2">
+                              <h6 class="modal-title fw-bold">Complete Booking {{ r.reservation_number }} → Sales Invoice</h6>
+                              <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                            </div>
+                            <div class="modal-body small">
+                              <div class="alert alert-info py-2 mb-3">
+                                <strong>{{ r.customer.name }}</strong> · {{ r.motorcycle.variant }} ({{ r.motorcycle.chassis_number }})<br>
+                                Advance deposit of <strong>{{ r.deposit_remaining|pkr }}</strong> will be applied automatically.
+                              </div>
+                              <div class="row g-2 mb-2">
+                                <div class="col-6">
+                                  <label class="form-label mb-1 fw-semibold">Including Sales Tax (PKR) *</label>
+                                  <input type="number" step="0.01" min="0" name="incl_sales_tax" value="{{ r.motorcycle.variant.default_selling_price }}" class="form-control form-control-sm" required>
+                                </div>
+                                <div class="col-3">
+                                  <label class="form-label mb-1 fw-semibold">Tax %</label>
+                                  <input type="number" step="0.01" min="0" max="100" name="sales_tax_rate" value="18" class="form-control form-control-sm">
+                                </div>
+                                <div class="col-3">
+                                  <label class="form-label mb-1 fw-semibold">Discount</label>
+                                  <input type="number" step="0.01" min="0" name="discount_amount" value="0" class="form-control form-control-sm" {% if not is_admin_role %}readonly{% endif %}>
+                                </div>
+                              </div>
+                              <div class="row g-2 mb-2">
+                                <div class="col-6">
+                                  <label class="form-label mb-1 fw-semibold">Balance Payment Mode</label>
+                                  <select name="sale_type" class="form-select form-select-sm">
+                                    <option value="CASH">Cash (Cash Ledger)</option>
+                                    <option value="CREDIT">Credit (Party Ledger)</option>
+                                    <option value="BANK_TRANSFER">Bank Transfer</option>
+                                  </select>
+                                </div>
+                                <div class="col-6">
+                                  <label class="form-label mb-1 fw-semibold">Invoice Date</label>
+                                  <input type="date" name="invoice_date" value="{{ today }}" class="form-control form-control-sm">
+                                </div>
+                              </div>
+                              <div class="mb-2">
+                                <label class="form-label mb-1">Cash Account (for Cash balance)</label>
+                                <select name="cash_bank_account_id" class="form-select form-select-sm">
+                                  {% for cb in cash_accounts %}<option value="{{ cb.id }}">{{ cb.display_name }}</option>{% endfor %}
+                                </select>
+                              </div>
+                              <div class="mb-2">
+                                <label class="form-label mb-1">Bank Account (for Bank Transfer balance)</label>
+                                <select name="bank_account_id" class="form-select form-select-sm">
+                                  {% for b in bank_accounts %}<option value="{{ b.id }}">{{ b.bank_name|default:b.display_name }}</option>{% endfor %}
+                                </select>
+                              </div>
+                              <div class="border-top pt-2 mt-2">
+                                <div class="text-muted mb-1">Optional: Transfer Invoice To someone else</div>
+                                <div class="row g-2">
+                                  <div class="col-6"><input type="text" name="invoice_to_name" class="form-control form-control-sm" placeholder="Invoice To Name"></div>
+                                  <div class="col-6"><input type="text" name="invoice_to_cnic" class="form-control form-control-sm" placeholder="CNIC"></div>
+                                </div>
+                              </div>
+                            </div>
+                            <div class="modal-footer py-2">
+                              <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+                              <button type="submit" class="btn btn-sm btn-success fw-semibold">Complete &amp; Generate Sales Invoice</button>
+                            </div>
+                          </form>
+                        </div>
+                      </div>
+                    </div>
+                  {% endif %}
+                </td>
+              </tr>
+              {% endwith %}
+            {% empty %}
+              <tr><td colspan="6" class="text-center text-muted py-4">No advance bookings recorded yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Reusable Edit Booking Modal -->
+<div class="modal fade" id="editResModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <form method="post" id="edit-res-form">
+        {% csrf_token %}
+        <div class="modal-header py-2">
+          <h6 class="modal-title fw-bold">
+            <i class="bi bi-pencil-square text-primary me-1"></i> Edit Booking <span id="edit-res-number" class="text-primary"></span>
+          </h6>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body small">
+          <div class="row g-2 mb-2">
+            <div class="col-6">
+              <label class="form-label fw-semibold mb-1">Customer Name *</label>
+              <input type="text" id="edit_res_name" name="customer_name" class="form-control form-control-sm" required>
+            </div>
+            <div class="col-6">
+              <label class="form-label fw-semibold mb-1">Mobile # *</label>
+              <input type="text" id="edit_res_phone" name="customer_mobile" class="form-control form-control-sm" required>
+            </div>
+            <div class="col-6">
+              <label class="form-label fw-semibold mb-1">CNIC</label>
+              <input type="text" id="edit_res_cnic" name="customer_cnic" class="form-control form-control-sm">
+            </div>
+            <div class="col-6">
+              <label class="form-label fw-semibold mb-1">Expiry Date</label>
+              <input type="date" id="edit_res_expires" name="expires_at" class="form-control form-control-sm">
+            </div>
+            <div class="col-12">
+              <label class="form-label fw-semibold mb-1">Address</label>
+              <input type="text" id="edit_res_addr" name="customer_address" class="form-control form-control-sm">
+            </div>
+          </div>
+          <div class="row g-2 mb-2">
+            <div class="col-6">
+              <label class="form-label fw-semibold mb-1">Status</label>
+              <select id="edit_res_status" name="status" class="form-select form-select-sm" onchange="toggleEditResStatusHint()">
+                <option value="ACTIVE">Active</option>
+                <option value="CANCELLED">Cancelled &amp; Refunded</option>
+                <option value="CONVERTED">Completed (Converted to Sale)</option>
+              </select>
+            </div>
+            <div class="col-6">
+              <label class="form-label fw-semibold mb-1">Notes</label>
+              <input type="text" id="edit_res_notes" name="notes" class="form-control form-control-sm" placeholder="Booking notes">
+            </div>
+          </div>
+          <div id="edit-res-cancel-hint" class="alert alert-warning py-2 mb-2" style="display:none;">
+            Changing to <strong>Cancelled &amp; Refunded</strong> will automatically refund/reverse the advance in double-entry and release the motorcycle back to <strong>IN_STOCK</strong>.
+          </div>
+          <div id="edit-res-complete-hint" class="alert alert-info py-2 mb-2" style="display:none;">
+            To mark as <strong>Completed</strong>, use the green <strong>Complete Sale</strong> button so the Sales Invoice is generated cleanly.
+          </div>
+          <div id="edit-res-reason-wrap" style="display:none;">
+            <label class="form-label fw-semibold mb-1">Cancellation Reason</label>
+            <input type="text" name="reason" class="form-control form-control-sm" placeholder="e.g. Customer changed mind">
+          </div>
+        </div>
+        <div class="modal-footer py-2">
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-sm btn-primary fw-semibold">
+            <i class="bi bi-check-circle me-1"></i> Save Changes
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<script>
+function openEditResModal(btn) {
+  document.getElementById('edit-res-form').action = btn.dataset.action;
+  document.getElementById('edit-res-number').textContent = btn.dataset.number || '';
+  document.getElementById('edit_res_name').value = btn.dataset.custName || '';
+  document.getElementById('edit_res_phone').value = btn.dataset.custPhone || '';
+  document.getElementById('edit_res_cnic').value = btn.dataset.custCnic || '';
+  document.getElementById('edit_res_addr').value = btn.dataset.custAddr || '';
+  document.getElementById('edit_res_expires').value = btn.dataset.expires || '';
+  document.getElementById('edit_res_notes').value = btn.dataset.notes || '';
+  const statusSel = document.getElementById('edit_res_status');
+  statusSel.value = btn.dataset.status || 'ACTIVE';
+  statusSel.dataset.origStatus = btn.dataset.status || 'ACTIVE';
+  toggleEditResStatusHint();
+}
+
+function toggleEditResStatusHint() {
+  const sel = document.getElementById('edit_res_status');
+  const orig = sel.dataset.origStatus || 'ACTIVE';
+  const cur = sel.value;
+  document.getElementById('edit-res-cancel-hint').style.display = (orig === 'ACTIVE' && cur === 'CANCELLED') ? 'block' : 'none';
+  document.getElementById('edit-res-reason-wrap').style.display = (orig === 'ACTIVE' && cur === 'CANCELLED') ? 'block' : 'none';
+  document.getElementById('edit-res-complete-hint').style.display = (orig === 'ACTIVE' && cur === 'CONVERTED') ? 'block' : 'none';
+}
+
+function fillResCustomer() {
+  const sel = document.getElementById('res_customer_sel');
+  const opt = sel.options[sel.selectedIndex];
+  if (!sel.value) {
+    document.getElementById('res_cust_name').value = '';
+    document.getElementById('res_cust_mobile').value = '';
+    document.getElementById('res_cust_cnic').value = '';
+    document.getElementById('res_cust_addr').value = '';
+    return;
+  }
+  document.getElementById('res_cust_name').value = opt.dataset.name || '';
+  document.getElementById('res_cust_mobile').value = opt.dataset.phone || '';
+  document.getElementById('res_cust_cnic').value = opt.dataset.cnic || '';
+  document.getElementById('res_cust_addr').value = opt.dataset.address || '';
+}
+
+function toggleResPayMode() {
+  const mode = document.getElementById('res_pay_mode').value;
+  document.getElementById('res-cash-wrap').style.display = mode === 'CASH' ? 'block' : 'none';
+  document.getElementById('res-credit-wrap').style.display = mode === 'CREDIT' ? 'block' : 'none';
+  document.getElementById('res-bank-wrap').style.display = mode === 'BANK_TRANSFER' ? 'block' : 'none';
+  const partySel = document.getElementById('res_party_ledger');
+  if (mode === 'CREDIT') {
+    const existingId = document.getElementById('res_customer_sel').value;
+    if (existingId && !partySel.value) {
+      partySel.value = existingId;
+    }
+  } else {
+    partySel.value = '';
+  }
+}
+
+function syncResParty() {
+  const partySel = document.getElementById('res_party_ledger');
+  const custSel = document.getElementById('res_customer_sel');
+  custSel.value = partySel.value;
+  fillResCustomer();
+}
+</script>
+{% endblock %}

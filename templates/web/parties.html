@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% load accounting_tags %}
+{% block title %}Customers &amp; Suppliers{% endblock %}
+{% block page_heading %}Customers &amp; Suppliers{% endblock %}
+
+{% block content %}
+<div class="row g-3">
+  <div class="col-md-6">
+    <div class="card">
+      <div class="card-header bg-white fw-semibold d-flex justify-content-between align-items-center">
+        <span>Customers ({{ customers|length }})</span>
+        <a href="/admin/parties/customer/add/" class="btn btn-sm btn-outline-primary">+ Add</a>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-sm mb-0 align-middle">
+          <thead><tr><th>Code</th><th>Name</th><th>Phone</th><th class="num">Credit Limit</th></tr></thead>
+          <tbody>
+            {% for c in customers %}
+              <tr><td>{{ c.code }}</td><td><a href="{% url 'web:party_ledger' %}?customer={{ c.id }}" class="text-decoration-none fw-semibold">{{ c.name }}</a></td><td>{{ c.phone }}</td><td class="num">{{ c.credit_limit|pkr }}</td></tr>
+            {% empty %}
+              <tr><td colspan="4" class="text-center text-muted py-3">No customers yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-6">
+    <div class="card">
+      <div class="card-header bg-white fw-semibold d-flex justify-content-between align-items-center">
+        <span>Suppliers ({{ suppliers|length }})</span>
+        <a href="/admin/parties/supplier/add/" class="btn btn-sm btn-outline-primary">+ Add</a>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-sm mb-0 align-middle">
+          <thead><tr><th>Code</th><th>Name</th><th>Phone</th><th>NTN</th></tr></thead>
+          <tbody>
+            {% for s in suppliers %}
+              <tr><td>{{ s.code }}</td><td><a href="{% url 'web:party_ledger' %}?party=SUPPLIER:{{ s.id }}" class="text-decoration-none fw-semibold">{{ s.name }}</a></td><td>{{ s.phone }}</td><td>{{ s.ntn|default:"—" }}</td></tr>
+            {% empty %}
+              <tr><td colspan="4" class="text-center text-muted py-3">No suppliers yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,25 @@
+{% load accounting_tags %}
+{% for mc in motorcycles %}
+  <tr>
+    <td class="fw-semibold">{{ mc.internal_id }}</td>
+    <td>{{ mc.variant }}</td>
+    <td>{{ mc.color }}</td>
+    <td><code>{{ mc.chassis_number }}</code></td>
+    <td><code>{{ mc.engine_number }}</code></td>
+    <td class="small">
+      <div>{{ mc.supplier.name|default:"—" }}</div>
+      {% if mc.grn_line %}
+        <div class="text-muted">
+          {% if mc.grn_line.po_line %}
+            <a href="{% url 'web:po_list' %}" class="text-decoration-none">{{ mc.grn_line.po_line.po.po_number }}</a> ·
+          {% endif %}
+          {{ mc.grn_line.grn.grn_number }}
+        </div>
+      {% endif %}
+    </td>
+    <td class="num">{{ mc.acquisition_cost|pkr }}</td>
+    <td><span class="badge {{ mc.status|status_badge }}">{{ mc.status }}</span></td>
+  </tr>
+{% empty %}
+  <tr><td colspan="8" class="text-center text-muted py-4">No motorcycles found.</td></tr>
+{% endfor %}

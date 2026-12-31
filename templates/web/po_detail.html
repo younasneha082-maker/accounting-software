@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% load accounting_tags %}
+{% block title %}{{ po.po_number }}{% endblock %}
+{% block page_heading %}Purchase Order — {{ po.po_number }}{% endblock %}
+
+{% block extra_head %}
+<style>
+  @media print {
+    @page { size: A4 portrait; margin: 12mm; }
+    body { background: #fff !important; }
+    .no-print { display: none !important; }
+    .po-print-sheet {
+      border: 1px solid #d0d7de !important;
+      box-shadow: none !important;
+      max-width: 100% !important;
+      margin: 0 !important;
+    }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-end gap-2 mb-3 no-print" style="max-width: 900px;">
+  <a href="{% url 'web:po_list' %}" class="btn btn-sm btn-outline-secondary">
+    <i class="bi bi-arrow-left me-1"></i> Back to Orders
+  </a>
+  <a href="{% url 'web:po_create' %}" class="btn btn-sm btn-outline-primary">
+    <i class="bi bi-plus-circle me-1"></i> New Order
+  </a>
+  {% if po.voucher %}
+    <a href="{% url 'web:voucher_detail' po.voucher.pk %}" class="btn btn-sm btn-outline-info">
+      <i class="bi bi-journal-text me-1"></i> Voucher {{ po.voucher.voucher_number }}
+    </a>
+  {% endif %}
+  <button type="button" class="btn btn-sm btn-primary fw-semibold" onclick="window.print()">
+    <i class="bi bi-printer me-1"></i> Print Order
+  </button>
+</div>
+
+<div class="card shadow-sm p-4 po-print-sheet" style="max-width: 900px;">
+  <div class="d-flex justify-content-between align-items-start border-bottom pb-3 mb-3">
+    <div>
+      <h4 class="fw-bold mb-1">PURCHASE ORDER</h4>
+      <div class="text-muted small">Order #: <strong class="text-dark">{{ po.po_number }}</strong></div>
+      {% if po.status %}
+        <span class="badge {% if po.status == 'COMPLETED' %}bg-success text-white{% elif po.status == 'PARTIALLY_RECEIVED' %}bg-warning-subtle text-warning-emphasis border border-warning-subtle{% else %}bg-primary-subtle text-primary border border-primary-subtle{% endif %} mt-1">{{ po.status }}</span>
+      {% endif %}
+    </div>
+    <div class="text-end small">
+      <div><strong>Order Date:</strong> {{ po.order_date|date:"d M Y" }}</div>
+      {% if po.expected_delivery_date %}
+        <div><strong>Expected Delivery:</strong> {{ po.expected_delivery_date|date:"d M Y" }}</div>
+      {% endif %}
+      <div><strong>Payment Method:</strong> {{ po.get_payment_mode_display }}</div>
+      {% if po.cash_bank_account %}
+        <div><strong>Account:</strong> {{ po.cash_bank_account.bank_name|default:po.cash_bank_account.display_name }}</div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="row g-3 mb-4">
+    <div class="col-md-6">
+      <div class="small text-muted text-uppercase fw-semibold">Supplier</div>
+      <div class="fw-bold fs-6">{{ po.supplier.name }}</div>
+      {% if po.supplier.phone and po.supplier.phone != '0000-0000000' %}
+        <div class="small text-muted">Phone: {{ po.supplier.phone }}</div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="table-responsive">
+    <table class="table table-sm table-bordered align-middle mb-3">
+      <thead class="table-light">
+        <tr>
+          <th style="width: 48px;">#</th>
+          {% if has_bike %}
+            <th>Model</th>
+            <th>Color</th>
+          {% else %}
+            <th>Item</th>
+          {% endif %}
+          <th class="num">Ordered</th>
+          <th class="num">Unit Price</th>
+          <th class="num">Line Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in lines %}
+          {% with ln=item.line %}
+          <tr>
+            <td class="text-muted">{{ forloop.counter }}</td>
+            {% if ln.variant %}
+              <td><strong>{{ ln.variant.model.name }}</strong></td>
+              <td>{{ ln.variant.default_color|default:"—" }}</td>
+            {% elif has_bike %}
+              <td colspan="2"><strong>{{ ln.spare_part.item_code }} — {{ ln.spare_part.name }}</strong></td>
+            {% else %}
+              <td><strong>{{ ln.spare_part.item_code }} — {{ ln.spare_part.name }}</strong></td>
+            {% endif %}
+            <td class="num">{{ ln.ordered_qty|qty }}</td>
+            <td class="num">{{ ln.unit_price|pkr }}</td>
+            <td class="num fw-semibold">{{ item.line_total|pkr }}</td>
+          </tr>
+          {% endwith %}
+        {% endfor %}
+      </tbody>
+      <tfoot class="table-light fw-bold">
+        <tr>
+          <td colspan="{% if has_bike %}3{% else %}2{% endif %}" class="text-end">Total</td>
+          <td class="num">{{ total_qty|qty }}</td>
+          <td></td>
+          <td class="num text-primary">{{ po.total_amount|pkr }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+
+  {% if po.notes %}
+    <div class="mt-2">
+      <div class="small text-muted text-uppercase fw-semibold mb-1">Notes</div>
+      <div class="small border rounded p-2 bg-light">{{ po.notes }}</div>
+    </div>
+  {% endif %}
+</div>
+
+{% if auto_print %}
+<script>
+  window.addEventListener('load', function () {
+    window.print();
+  });
+</script>
+{% endif %}
+{% endblock %}

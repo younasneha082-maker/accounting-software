@@ -1,0 +1,386 @@
+{% extends "base.html" %}
+{% load accounting_tags %}
+{% block title %}Stock &amp; Sales Reports{% endblock %}
+{% block page_heading %}Stock &amp; Sales Reports{% endblock %}
+
+{% block content %}
+<style>
+  @page {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+  .print-only { display: none; }
+  .chart-box { position: relative; height: 290px; width: 100%; }
+  @media print {
+    .print-only { display: block !important; }
+    main.p-4 { padding: 0 !important; }
+    body { font-size: 11px !important; background: #fff !important; }
+    .card { border: 1px solid #cbd5e1 !important; box-shadow: none !important; break-inside: avoid; margin-bottom: 10px !important; }
+    .kpi-value { font-size: 1.1rem !important; }
+    .table-sm th, .table-sm td { padding: 0.25rem 0.45rem !important; font-size: 10.5px !important; }
+    .chart-box { height: 220px !important; }
+  }
+</style>
+
+<!-- Print-only Header -->
+<div class="print-only mb-2 pb-2 border-bottom">
+  <div class="d-flex justify-content-between align-items-end">
+    <div>
+      <h5 class="fw-bold mb-0">
+        MotoBooks —
+        {% if report_type == 'company' %}Company Stock Report (At Company vs. Received){% else %}Inventory &amp; Sales Report (In Stock vs. Sold){% endif %}
+      </h5>
+      <div class="small text-muted">
+        Supplier: {{ selected_supplier_name }}
+        {% if start_date or end_date %} · Range: {{ start_date|date:'Y-m-d'|default:'Start' }} to {{ end_date|date:'Y-m-d'|default:'Today' }}{% endif %}
+      </div>
+    </div>
+    <div class="small text-muted">Printed: {{ generated_on|date:"d M Y" }} · A4 Landscape</div>
+  </div>
+</div>
+
+<!-- Controls Bar -->
+<div class="card mb-3 no-print">
+  <div class="card-body py-2">
+    <form method="get" class="row g-2 align-items-end">
+      <div class="col-md-3">
+        <label class="form-label small fw-semibold mb-1">Select Report</label>
+        <select name="report" class="form-select form-select-sm" onchange="this.form.submit()">
+          <option value="company" {% if report_type == 'company' %}selected{% endif %}>1. Stock at Company vs. Received</option>
+          <option value="inventory" {% if report_type == 'inventory' %}selected{% endif %}>2. Stock in Inventory vs. Sold</option>
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold mb-1">View Mode</label>
+        <select name="view" class="form-select form-select-sm" onchange="this.form.submit()">
+          <option value="table" {% if view_mode == 'table' %}selected{% endif %}>Table View</option>
+          <option value="graphs" {% if view_mode == 'graphs' %}selected{% endif %}>Graphs Only</option>
+          <option value="both" {% if view_mode == 'both' %}selected{% endif %}>Table + Graphs</option>
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small mb-1">Supplier</label>
+        <select name="supplier" class="form-select form-select-sm" onchange="this.form.submit()">
+          <option value="">All Suppliers</option>
+          {% for s in suppliers %}
+            <option value="{{ s.id }}" {% if selected_supplier_id == s.id|stringformat:"s" %}selected{% endif %}>{{ s.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-auto">
+        <label class="form-label small mb-1">From</label>
+        <input type="date" name="start_date" value="{{ start_date|date:'Y-m-d' }}" class="form-control form-control-sm">
+      </div>
+      <div class="col-auto">
+        <label class="form-label small mb-1">To</label>
+        <input type="date" name="end_date" value="{{ end_date|date:'Y-m-d' }}" class="form-control form-control-sm">
+      </div>
+      <div class="col-auto d-flex gap-1 ms-auto">
+        <button class="btn btn-sm btn-primary" type="submit">Apply</button>
+        <button class="btn btn-sm btn-dark fw-semibold" type="button" onclick="window.print()">
+          <i class="bi bi-printer me-1"></i> Print (A4 Landscape)
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Quick Tabs -->
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 no-print">
+  <div class="btn-group btn-group-sm">
+    <a href="{% url 'web:stock_reports' %}?report=company&view={{ view_mode }}{% if selected_supplier_id %}&supplier={{ selected_supplier_id }}{% endif %}" class="btn {% if report_type == 'company' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+      <i class="bi bi-building me-1"></i> At Company vs. Received
+    </a>
+    <a href="{% url 'web:stock_reports' %}?report=inventory&view={{ view_mode }}{% if selected_supplier_id %}&supplier={{ selected_supplier_id }}{% endif %}" class="btn {% if report_type == 'inventory' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+      <i class="bi bi-bicycle me-1"></i> In Inventory vs. Sold
+    </a>
+  </div>
+  <div class="btn-group btn-group-sm">
+    <a href="{% url 'web:stock_reports' %}?report={{ report_type }}&view=table{% if selected_supplier_id %}&supplier={{ selected_supplier_id }}{% endif %}" class="btn {% if view_mode == 'table' %}btn-dark{% else %}btn-outline-secondary{% endif %}"><i class="bi bi-table me-1"></i>Table</a>
+    <a href="{% url 'web:stock_reports' %}?report={{ report_type }}&view=graphs{% if selected_supplier_id %}&supplier={{ selected_supplier_id }}{% endif %}" class="btn {% if view_mode == 'graphs' %}btn-dark{% else %}btn-outline-secondary{% endif %}"><i class="bi bi-bar-chart-fill me-1"></i>Graphs</a>
+    <a href="{% url 'web:stock_reports' %}?report={{ report_type }}&view=both{% if selected_supplier_id %}&supplier={{ selected_supplier_id }}{% endif %}" class="btn {% if view_mode == 'both' %}btn-dark{% else %}btn-outline-secondary{% endif %}"><i class="bi bi-grid-1x2 me-1"></i>Both</a>
+  </div>
+</div>
+
+{% if report_type == 'company' %}
+  <!-- KPI Cards: Company Stock -->
+  <div class="row g-2 mb-3">
+    <div class="col-3">
+      <div class="card p-2 px-3 h-100">
+        <div class="small text-muted">Units At Company (Pending)</div>
+        <div class="kpi-value text-warning-emphasis">{{ company_totals.pending_qty|floatformat:0 }}</div>
+      </div>
+    </div>
+    <div class="col-3">
+      <div class="card p-2 px-3 h-100">
+        <div class="small text-muted">Amount At Company</div>
+        <div class="kpi-value text-warning-emphasis">{{ company_totals.pending_amount|pkr }}</div>
+      </div>
+    </div>
+    <div class="col-3">
+      <div class="card p-2 px-3 h-100">
+        <div class="small text-muted">Units Received</div>
+        <div class="kpi-value text-success">{{ company_totals.received_qty|floatformat:0 }}</div>
+      </div>
+    </div>
+    <div class="col-3">
+      <div class="card p-2 px-3 h-100">
+        <div class="small text-muted">Amount Received</div>
+        <div class="kpi-value text-success">{{ company_totals.received_amount|pkr }}</div>
+      </div>
+    </div>
+  </div>
+
+  {% if view_mode == 'table' or view_mode == 'both' %}
+  <div class="card shadow-sm mb-3">
+    <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center py-2">
+      <span><i class="bi bi-building text-primary me-1"></i> Stock at Company vs. Received from Company</span>
+      <span class="small text-muted fw-normal">{{ selected_supplier_name }}</span>
+    </div>
+    <div class="table-responsive">
+      <table class="table table-sm table-hover mb-0 align-middle">
+        <thead>
+          <tr>
+            <th>Model</th>
+            <th>Color</th>
+            <th>Year</th>
+            <th>Supplier</th>
+            <th class="num">At Company (Units)</th>
+            <th class="num">At Company (Amount)</th>
+            <th class="num">Received (Units)</th>
+            <th class="num">Received (Amount)</th>
+            <th class="num">Total Ordered (Units)</th>
+            <th class="num">Total Ordered (Amount)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in company_rows %}
+            <tr>
+              <td class="fw-semibold">{{ r.model }}</td>
+              <td>{{ r.color }}</td>
+              <td>{{ r.year }}</td>
+              <td class="small">{{ r.supplier_names }}</td>
+              <td class="num text-warning-emphasis fw-semibold">{{ r.pending_qty|floatformat:0 }}</td>
+              <td class="num text-warning-emphasis">{{ r.pending_amount|pkr }}</td>
+              <td class="num text-success fw-semibold">{{ r.received_qty|floatformat:0 }}</td>
+              <td class="num text-success">{{ r.received_amount|pkr }}</td>
+              <td class="num fw-semibold">{{ r.ordered_qty|floatformat:0 }}</td>
+              <td class="num fw-semibold">{{ r.ordered_amount|pkr }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="10" class="text-center text-muted py-4">No motorcycle purchase orders recorded yet.</td></tr>
+          {% endfor %}
+        </tbody>
+        <tfoot class="table-light fw-bold">
+          <tr>
+            <td colspan="4">Grand Total</td>
+            <td class="num text-warning-emphasis">{{ company_totals.pending_qty|floatformat:0 }}</td>
+            <td class="num text-warning-emphasis">{{ company_totals.pending_amount|pkr }}</td>
+            <td class="num text-success">{{ company_totals.received_qty|floatformat:0 }}</td>
+            <td class="num text-success">{{ company_totals.received_amount|pkr }}</td>
+            <td class="num">{{ company_totals.ordered_qty|floatformat:0 }}</td>
+            <td class="num">{{ company_totals.ordered_amount|pkr }}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+
+{% else %}
+  <!-- KPI Cards: Inventory & Sales -->
+  <div class="row g-2 mb-3">
+    <div class="col-3">
+      <div class="card p-2 px-3 h-100">
+        <div class="small text-muted">Units In Inventory</div>
+        <div class="kpi-value text-primary">{{ inventory_totals.inv_qty }}</div>
+        {% if inventory_totals.reserved_qty %}<div class="small text-muted">{{ inventory_totals.in_stock_qty }} free · {{ inventory_totals.reserved_qty }} reserved</div>{% endif %}
+      </div>
+    </div>
+    <div class="col-3">
+      <div class="card p-2 px-3 h-100">
+        <div class="small text-muted">Inventory Value (Cost)</div>
+        <div class="kpi-value text-primary">{{ inventory_totals.inv_amount|pkr }}</div>
+      </div>
+    </div>
+    <div class="col-3">
+      <div class="card p-2 px-3 h-100">
+        <div class="small text-muted">Units Sold</div>
+        <div class="kpi-value text-success">{{ inventory_totals.sold_qty }}</div>
+      </div>
+    </div>
+    <div class="col-3">
+      <div class="card p-2 px-3 h-100">
+        <div class="small text-muted">Sales Amount</div>
+        <div class="kpi-value text-success">{{ inventory_totals.sold_amount|pkr }}</div>
+      </div>
+    </div>
+  </div>
+
+  {% if view_mode == 'table' or view_mode == 'both' %}
+  <div class="card shadow-sm mb-3">
+    <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center py-2">
+      <span><i class="bi bi-bicycle text-primary me-1"></i> Stock in Inventory vs. Sold</span>
+      <span class="small text-muted fw-normal">{{ selected_supplier_name }}</span>
+    </div>
+    <div class="table-responsive">
+      <table class="table table-sm table-hover mb-0 align-middle">
+        <thead>
+          <tr>
+            <th>Model</th>
+            <th>Color</th>
+            <th>Year</th>
+            <th class="num">In Inventory (Units)</th>
+            <th class="num">Inventory Cost (Amount)</th>
+            <th class="num">Sold (Units)</th>
+            <th class="num">Sold (Amount)</th>
+            <th class="num">Total Units</th>
+            <th class="num">Total Cost</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in inventory_rows %}
+            <tr>
+              <td class="fw-semibold">{{ r.model }}</td>
+              <td>{{ r.color }}</td>
+              <td>{{ r.year }}</td>
+              <td class="num text-primary fw-semibold">
+                {{ r.inv_qty }}{% if r.reserved_qty %} <span class="text-muted fw-normal small">({{ r.reserved_qty }} res.)</span>{% endif %}
+              </td>
+              <td class="num text-primary">{{ r.inv_amount|pkr }}</td>
+              <td class="num text-success fw-semibold">{{ r.sold_qty }}</td>
+              <td class="num text-success">{{ r.sold_amount|pkr }}</td>
+              <td class="num fw-semibold">{{ r.total_qty }}</td>
+              <td class="num">{{ r.total_cost|pkr }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="9" class="text-center text-muted py-4">No motorcycles in inventory or sold yet.</td></tr>
+          {% endfor %}
+        </tbody>
+        <tfoot class="table-light fw-bold">
+          <tr>
+            <td colspan="3">Grand Total</td>
+            <td class="num text-primary">{{ inventory_totals.inv_qty }}</td>
+            <td class="num text-primary">{{ inventory_totals.inv_amount|pkr }}</td>
+            <td class="num text-success">{{ inventory_totals.sold_qty }}</td>
+            <td class="num text-success">{{ inventory_totals.sold_amount|pkr }}</td>
+            <td class="num">{{ inventory_totals.total_qty }}</td>
+            <td class="num">{{ inventory_totals.total_cost|pkr }}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+{% endif %}
+
+{% if view_mode == 'graphs' or view_mode == 'both' %}
+<div class="row g-3">
+  <div class="col-md-5">
+    <div class="card shadow-sm h-100">
+      <div class="card-header bg-white fw-semibold py-2 small">
+        <i class="bi bi-bar-chart text-primary me-1"></i> Units by Model &amp; Color
+      </div>
+      <div class="card-body">
+        <div class="chart-box"><canvas id="unitsChart"></canvas></div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="card shadow-sm h-100">
+      <div class="card-header bg-white fw-semibold py-2 small">
+        <i class="bi bi-cash-coin text-success me-1"></i> Amount (PKR) by Model &amp; Color
+      </div>
+      <div class="card-body">
+        <div class="chart-box"><canvas id="amountChart"></canvas></div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card shadow-sm h-100">
+      <div class="card-header bg-white fw-semibold py-2 small">
+        <i class="bi bi-pie-chart text-info-emphasis me-1"></i> Overall Unit Share
+      </div>
+      <div class="card-body">
+        <div class="chart-box"><canvas id="shareChart"></canvas></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script>
+const REPORT_DATA = {{ chart_data_json|safe }};
+const COLOR_A = '{% if report_type == "company" %}#f59e0b{% else %}#2563eb{% endif %}';
+const COLOR_B = '#16a34a';
+
+if (REPORT_DATA.labels.length > 0) {
+  new Chart(document.getElementById('unitsChart'), {
+    type: 'bar',
+    data: {
+      labels: REPORT_DATA.labels,
+      datasets: [
+        { label: REPORT_DATA.series_a_name, data: REPORT_DATA.series_a_units, backgroundColor: COLOR_A, borderRadius: 4 },
+        { label: REPORT_DATA.series_b_name, data: REPORT_DATA.series_b_units, backgroundColor: COLOR_B, borderRadius: 4 },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      plugins: { legend: { position: 'bottom' } },
+      scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
+    },
+  });
+
+  new Chart(document.getElementById('amountChart'), {
+    type: 'bar',
+    data: {
+      labels: REPORT_DATA.labels,
+      datasets: [
+        { label: REPORT_DATA.series_a_name, data: REPORT_DATA.series_a_amount, backgroundColor: COLOR_A, borderRadius: 4 },
+        { label: REPORT_DATA.series_b_name, data: REPORT_DATA.series_b_amount, backgroundColor: COLOR_B, borderRadius: 4 },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      plugins: { legend: { position: 'bottom' } },
+      scales: {
+        y: {
+          beginAtZero: true,
+          ticks: {
+            callback: v => 'PKR ' + (v >= 1000000 ? (v / 1000000).toFixed(1) + 'M' : (v >= 1000 ? (v / 1000).toFixed(0) + 'k' : v)),
+          },
+        },
+      },
+    },
+  });
+
+  new Chart(document.getElementById('shareChart'), {
+    type: 'doughnut',
+    data: {
+      labels: [REPORT_DATA.series_a_name, REPORT_DATA.series_b_name],
+      datasets: [{
+        data: [REPORT_DATA.total_a_units, REPORT_DATA.total_b_units],
+        backgroundColor: [COLOR_A, COLOR_B],
+        borderWidth: 2,
+      }],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      plugins: { legend: { position: 'bottom' } },
+    },
+  });
+} else {
+  ['unitsChart', 'amountChart', 'shareChart'].forEach(id => {
+    const el = document.getElementById(id).parentElement;
+    el.innerHTML = '<div class="text-center text-muted small py-5">No data yet to plot.</div>';
+  });
+}
+</script>
+{% endif %}
+{% endblock %}

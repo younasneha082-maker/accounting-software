@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% load accounting_tags %}
+{% block title %}{{ voucher.voucher_number }}{% endblock %}
+{% block page_heading %}Voucher — {{ voucher.voucher_number }}{% endblock %}
+
+{% block content %}
+<div class="card mb-3">
+  <div class="card-body">
+    <div class="row g-3">
+      <div class="col-md-3"><div class="small text-muted">Voucher #</div><div class="fw-bold">{{ voucher.voucher_number }}</div></div>
+      <div class="col-md-2"><div class="small text-muted">Date</div><div>{{ voucher.voucher_date|date:"Y-m-d" }}</div></div>
+      <div class="col-md-2"><div class="small text-muted">Period</div><div>{{ voucher.period.name }}</div></div>
+      <div class="col-md-3"><div class="small text-muted">Source</div><div>{% if voucher.source_type %}{{ voucher.source_type }}#{{ voucher.source_id }} ({{ voucher.posting_role }}){% else %}Manual{% endif %}</div></div>
+      <div class="col-md-2"><div class="small text-muted">Status</div><span class="badge {{ voucher.status|status_badge }}">{{ voucher.status }}</span></div>
+      <div class="col-12"><div class="small text-muted">Narration</div><div>{{ voucher.narration }}</div></div>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-sm mb-0 align-middle">
+      <thead><tr><th>#</th><th>Account</th><th>Description</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead>
+      <tbody>
+        {% for ln in lines %}
+          <tr>
+            <td>{{ ln.line_no }}</td>
+            <td><a href="{% url 'web:ledger' %}?account={{ ln.account.id }}" class="text-decoration-none fw-semibold">{{ ln.account.code }} — {{ ln.account.name }}</a></td>
+            <td>{{ ln.description }}</td>
+            <td class="num">{% if ln.debit %}{{ ln.debit|pkr }}{% else %}—{% endif %}</td>
+            <td class="num">{% if ln.credit %}{{ ln.credit|pkr }}{% else %}—{% endif %}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot class="table-light fw-bold">
+        <tr><td colspan="3">Total</td><td class="num">{{ voucher.total_debit|pkr }}</td><td class="num">{{ voucher.total_credit|pkr }}</td></tr>
+      </tfoot>
+    </table>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% load accounting_tags %}
+{% block title %}{{ invoice.invoice_number }}{% endblock %}
+{% block page_heading %}Sale Receipt — {{ invoice.invoice_number }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-end gap-2 mb-3 no-print">
+  <a href="{% url 'web:new_sale' %}" class="btn btn-sm btn-primary">
+    <i class="bi bi-plus-circle"></i> New Sale
+  </a>
+  {% if invoice.voucher %}
+    <a href="{% url 'web:voucher_detail' invoice.voucher.pk %}" class="btn btn-sm btn-outline-primary">
+      <i class="bi bi-journal-text"></i> Voucher {{ invoice.voucher.voucher_number }}
+    </a>
+  {% endif %}
+  <button class="btn btn-sm btn-outline-secondary" onclick="window.print()">
+    <i class="bi bi-printer"></i> Print Receipt
+  </button>
+</div>
+
+<div class="card p-4">
+  <div class="d-flex justify-content-between align-items-start border-bottom pb-3 mb-3">
+    <div>
+      <h4 class="fw-bold mb-0">SALES INVOICE / RECEIPT</h4>
+      <div class="text-muted small">Receipt #: <strong>{{ invoice.invoice_number }}</strong> · {{ invoice.sale_type }}</div>
+    </div>
+    <div class="text-end">
+      <div><strong>Date:</strong> {{ invoice.invoice_date|date:"d M Y" }}</div>
+      <div><strong>Due:</strong> {{ invoice.due_date|date:"d M Y" }}</div>
+      <span class="badge {{ invoice.payment_status|status_badge }} mt-1">{{ invoice.payment_status }}</span>
+    </div>
+  </div>
+
+  <div class="row g-3 mb-4">
+    {% if invoice.invoice_is_third_party %}
+      <div class="col-md-6">
+        <div class="small text-muted text-uppercase fw-semibold">Invoice Issued To (Transfer To)</div>
+        <div class="fw-bold">{{ invoice.invoice_to_name }}</div>
+        {% if invoice.invoice_to_phone %}<div class="small">Mobile: {{ invoice.invoice_to_phone }}</div>{% endif %}
+        {% if invoice.invoice_to_cnic %}<div class="small">CNIC: {{ invoice.invoice_to_cnic }}</div>{% endif %}
+        {% if invoice.invoice_to_address %}<div class="small text-muted">Address: {{ invoice.invoice_to_address }}</div>{% endif %}
+      </div>
+      <div class="col-md-6">
+        <div class="small text-muted text-uppercase fw-semibold">Purchased By (Customer / Ledger)</div>
+        <div class="fw-semibold">{{ invoice.customer.name }}</div>
+        <div class="small">Mobile: {{ invoice.customer.phone }}</div>
+        {% if invoice.customer.cnic %}<div class="small">CNIC: {{ invoice.customer.cnic }}</div>{% endif %}
+        {% if invoice.customer.address %}<div class="small text-muted">Address: {{ invoice.customer.address }}</div>{% endif %}
+      </div>
+    {% else %}
+      <div class="col-md-6">
+        <div class="small text-muted text-uppercase fw-semibold">Customer / Invoice To</div>
+        <div class="fw-bold">{{ invoice.customer.name }}</div>
+        <div class="small">Mobile: {{ invoice.customer.phone }}</div>
+        {% if invoice.customer.cnic %}<div class="small">CNIC: {{ invoice.customer.cnic }}</div>{% endif %}
+        {% if invoice.customer.address %}<div class="small text-muted">Address: {{ invoice.customer.address }}</div>{% endif %}
+      </div>
+    {% endif %}
+  </div>
+
+  <table class="table table-sm align-middle mb-3">
+    <thead>
+      <tr>
+        <th>Model / Description</th>
+        <th class="num">Qty</th>
+        <th class="num">Excl. Sales Tax</th>
+        <th class="num">Sales Tax</th>
+        <th class="num">Discount</th>
+        <th class="num">Incl. Sales Tax</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for ln in lines %}
+        <tr>
+          <td>
+            {% if ln.motorcycle %}
+              <div class="fw-semibold">{{ ln.motorcycle.variant.model.brand.name }} {{ ln.motorcycle.variant.model.name }} {{ ln.motorcycle.variant.name }} ({{ ln.motorcycle.variant.model_year }})</div>
+              <div class="small text-muted">
+                Color: {{ ln.motorcycle.color }} · Engine #: <code>{{ ln.motorcycle.engine_number }}</code> · Chassis #: <code>{{ ln.motorcycle.chassis_number }}</code>
+              </div>
+            {% else %}
+              {{ ln.description }}
+            {% endif %}
+            {% if ln.reservation %}<div class="small text-muted">Reservation: {{ ln.reservation.reservation_number }}</div>{% endif %}
+          </td>
+          <td class="num">{{ ln.qty }}</td>
+          <td class="num">{{ ln.unit_price|pkr }}</td>
+          <td class="num">{{ ln.tax_amount|pkr }}</td>
+          <td class="num">{{ ln.discount_amount|pkr }}</td>
+          <td class="num fw-semibold">{{ ln.line_total|pkr }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <div class="row justify-content-between align-items-end">
+    <div class="col-md-6">
+      {% if invoice.notes %}
+        <div class="small text-muted text-uppercase fw-semibold">Notes</div>
+        <div class="small border rounded p-2 bg-light">{{ invoice.notes }}</div>
+      {% endif %}
+    </div>
+    <div class="col-md-5 col-lg-4">
+      <table class="table table-sm mb-0">
+        <tr><td>Excluding Sales Tax</td><td class="num">{{ invoice.subtotal|pkr }}</td></tr>
+        <tr><td>Discounts {% if invoice.discount_approved_by %}<small class="text-muted">({{ invoice.discount_approved_by.username }})</small>{% endif %}</td><td class="num">-{{ invoice.item_discount_total|add:invoice.invoice_discount_amount|pkr }}</td></tr>
+        <tr><td>Sales Tax</td><td class="num">{{ invoice.tax_total|pkr }}</td></tr>
+        <tr class="fw-semibold"><td>Including Sales Tax</td><td class="num">{{ invoice.including_sales_tax|pkr }}</td></tr>
+        <tr><td>NEV</td><td class="num">{{ invoice.nev_amount|pkr }}</td></tr>
+        <tr class="fw-bold table-primary"><td>Total</td><td class="num">{{ invoice.grand_total|pkr }}</td></tr>
+        <tr><td>Paid / Applied</td><td class="num text-success">{{ paid|pkr }}</td></tr>
+        <tr class="fw-bold"><td>Balance Due</td><td class="num {% if balance > 0 %}text-danger{% else %}text-success{% endif %}">{{ balance|pkr }}</td></tr>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

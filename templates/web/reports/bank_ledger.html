@@ -1,0 +1,216 @@
+{% extends "base.html" %}
+{% load accounting_tags %}
+{% block title %}Bank Ledger{% endblock %}
+{% block page_heading %}Bank Ledger{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-3">
+  <div class="col-md-3">
+    <div class="card p-3 h-100">
+      <div class="small text-muted">Opening Balance</div>
+      <div class="kpi-value">{{ opening_balance|pkr }}</div>
+      <div class="small text-muted mt-1">{% if is_all %}All Banks Combined{% else %}{{ selected.bank_name|default:selected.display_name }}{% endif %}</div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card p-3 h-100">
+      <div class="small text-muted">Total Amount In</div>
+      <div class="kpi-value text-success">{{ total_in|pkr }}</div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card p-3 h-100">
+      <div class="small text-muted">Total Amount Out</div>
+      <div class="kpi-value text-danger">{{ total_out|pkr }}</div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card p-3 h-100 border-primary-subtle">
+      <div class="small text-muted">Closing Bank Balance</div>
+      <div class="kpi-value {% if closing_balance >= 0 %}text-primary{% else %}text-danger{% endif %}">{{ closing_balance|pkr }}</div>
+      <div class="small text-muted mt-1">
+        <a href="{% url 'web:trial_balance' %}?bank={% if is_all %}ALL_BANKS{% else %}{{ selected.id }}{% endif %}" class="text-decoration-none">View in Trial Balance →</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card mb-3 no-print">
+  <div class="card-body py-2">
+    <form method="get" class="row g-2 align-items-end">
+      <div class="col-md-3">
+        <label class="form-label small mb-0">Select Bank</label>
+        <select name="account" class="form-select form-select-sm" onchange="this.form.submit()">
+          <option value="ALL" {% if is_all %}selected{% endif %}>— All Banks Combined —</option>
+          {% for cb in bank_accounts %}
+            <option value="{{ cb.id }}" {% if selected and cb.id == selected.id %}selected{% endif %}>
+              {{ cb.bank_name|default:cb.display_name }} ({{ cb.account.code }})
+            </option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-auto">
+        <label class="form-label small mb-0">From</label>
+        <input type="date" name="start_date" value="{{ start_date|date:'Y-m-d' }}" class="form-control form-control-sm">
+      </div>
+      <div class="col-auto">
+        <label class="form-label small mb-0">To</label>
+        <input type="date" name="end_date" value="{{ end_date|date:'Y-m-d' }}" class="form-control form-control-sm">
+      </div>
+      <div class="col-auto d-flex gap-1">
+        <button class="btn btn-sm btn-primary" type="submit">Apply</button>
+        <button class="btn btn-sm btn-outline-secondary" type="button" onclick="window.print()">
+          <i class="bi bi-printer"></i> Print
+        </button>
+      </div>
+      <div class="col-auto ms-auto d-flex gap-1">
+        {% if selected %}
+          <button
+            type="button"
+            class="btn btn-sm btn-outline-primary fw-semibold"
+            data-bs-toggle="modal"
+            data-bs-target="#editBankModal"
+            data-action="{% url 'web:bank_account_edit' selected.id %}"
+            data-name="{{ selected.bank_name|default:selected.display_name }}"
+            data-acct-no="{{ selected.account_number }}"
+            onclick="openEditBankModal(this)"
+          >
+            <i class="bi bi-pencil me-1"></i> Edit Bank
+          </button>
+        {% endif %}
+        <button type="button" class="btn btn-sm btn-success fw-semibold" data-bs-toggle="modal" data-bs-target="#addBankModal">
+          <i class="bi bi-plus-lg me-1"></i> Add Bank (UBL, HBL, Meezan...)
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card shadow-sm">
+  <div class="card-header bg-white d-flex justify-content-between align-items-center">
+    <span class="fw-bold">
+      <i class="bi bi-bank2 text-primary me-1"></i>
+      {% if is_all %}Bank Ledger — All Banks Combined{% elif selected %}{{ selected.bank_name|default:selected.display_name }} ({{ selected.account.code }}){% else %}Bank Ledger{% endif %}
+    </span>
+    <span class="small text-muted">Opening: <strong>{{ opening_balance|pkr }}</strong></span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm table-hover mb-0 align-middle">
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Receipt #</th>
+          <th>Party / Name</th>
+          <th>Details / Model</th>
+          <th>Bank Name</th>
+          <th>Voucher #</th>
+          <th class="num">Amount In</th>
+          <th class="num">Amount Out</th>
+          <th class="num">Balance</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+          <tr>
+            <td>{{ r.line.voucher.voucher_date|date:"Y-m-d" }}</td>
+            <td class="fw-semibold">{% if r.receipt_no %}<code>{{ r.receipt_no }}</code>{% else %}—{% endif %}</td>
+            <td>{{ r.party_name|default:"—" }}</td>
+            <td class="small">{{ r.bike_model|default:"—" }}</td>
+            <td><span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">{{ r.bank_name }}</span></td>
+            <td><a href="{% url 'web:voucher_detail' r.line.voucher.pk %}" class="text-decoration-none">{{ r.line.voucher.voucher_number }}</a></td>
+            <td class="num text-success fw-semibold">{% if r.line.debit %}{{ r.line.debit|pkr }}{% else %}—{% endif %}</td>
+            <td class="num text-danger">{% if r.line.credit %}{{ r.line.credit|pkr }}{% else %}—{% endif %}</td>
+            <td class="num fw-semibold">{{ r.running_balance|pkr }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="9" class="text-center text-muted py-4">No bank entries recorded for this selection yet.</td></tr>
+        {% endfor %}
+      </tbody>
+      <tfoot class="table-light fw-bold">
+        <tr>
+          <td colspan="6">Totals / Closing Bank Balance</td>
+          <td class="num text-success">{{ total_in|pkr }}</td>
+          <td class="num text-danger">{{ total_out|pkr }}</td>
+          <td class="num">{{ closing_balance|pkr }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</div>
+
+<!-- Add Bank Modal -->
+<div class="modal fade" id="addBankModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <form method="post" action="{% url 'web:bank_account_create' %}">
+        {% csrf_token %}
+        <div class="modal-header py-2">
+          <h6 class="modal-title fw-bold"><i class="bi bi-bank2 text-primary me-1"></i> Add New Bank Account</h6>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-2">
+            <label class="form-label small fw-semibold mb-1" for="new_bank_name">Bank Name *</label>
+            <input type="text" id="new_bank_name" name="bank_name" class="form-control form-control-sm" placeholder="e.g. UBL, HBL, Meezan Bank, MCB" required>
+          </div>
+          <div class="mb-2">
+            <label class="form-label small fw-semibold mb-1" for="new_bank_acct_no">Account Number (Optional)</label>
+            <input type="text" id="new_bank_acct_no" name="account_number" class="form-control form-control-sm font-monospace" placeholder="Optional bank account #">
+          </div>
+          <div class="form-text small">
+            Creates a separate sub-account for <strong>Bank Ledger</strong> &amp; <strong>Trial Balance</strong> filtering, while rolling up under a single <strong>Bank</strong> line on the <strong>Balance Sheet</strong>.
+          </div>
+        </div>
+        <div class="modal-footer py-2">
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-sm btn-success fw-semibold">
+            <i class="bi bi-check-circle me-1"></i> Save Bank
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- Edit Bank Modal -->
+<div class="modal fade" id="editBankModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <form method="post" id="edit-bank-form">
+        {% csrf_token %}
+        <div class="modal-header py-2">
+          <h6 class="modal-title fw-bold"><i class="bi bi-pencil-square text-primary me-1"></i> Edit Bank Account</h6>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-2">
+            <label class="form-label small fw-semibold mb-1" for="edit_bank_name">Bank Name *</label>
+            <input type="text" id="edit_bank_name" name="bank_name" class="form-control form-control-sm" required>
+          </div>
+          <div class="mb-2">
+            <label class="form-label small fw-semibold mb-1" for="edit_bank_acct_no">Account Number (Optional)</label>
+            <input type="text" id="edit_bank_acct_no" name="account_number" class="form-control form-control-sm font-monospace">
+          </div>
+          <div class="form-text small">
+            Updates the bank name everywhere — Bank Ledger, Trial Balance, Sales, Orders, and General Book.
+          </div>
+        </div>
+        <div class="modal-footer py-2">
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-sm btn-primary fw-semibold">
+            <i class="bi bi-check-circle me-1"></i> Save Changes
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<script>
+function openEditBankModal(btn) {
+  document.getElementById('edit-bank-form').action = btn.dataset.action;
+  document.getElementById('edit_bank_name').value = btn.dataset.name || '';
+  document.getElementById('edit_bank_acct_no').value = btn.dataset.acctNo || '';
+}
+</script>
+{% endblock %}

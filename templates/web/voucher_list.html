@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% load accounting_tags %}
+{% block title %}Vouchers{% endblock %}
+{% block page_heading %}Accounting Vouchers{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-sm table-hover mb-0 align-middle">
+      <thead><tr><th>Number</th><th>Date</th><th>Type</th><th>Source</th><th>Narration</th><th class="num">Debit / Credit</th><th>Status</th></tr></thead>
+      <tbody>
+        {% for v in vouchers %}
+          <tr>
+            <td><a href="{% url 'web:voucher_detail' v.pk %}" class="fw-semibold text-decoration-none">{{ v.voucher_number }}</a></td>
+            <td>{{ v.voucher_date|date:"Y-m-d" }}</td>
+            <td class="small">{{ v.voucher_type }}</td>
+            <td class="small text-muted">{% if v.source_type %}{{ v.source_type }}#{{ v.source_id }}{% else %}Manual{% endif %}</td>
+            <td class="small">{{ v.narration|truncatechars:60 }}</td>
+            <td class="num">{{ v.total_debit|pkr }}</td>
+            <td><span class="badge {{ v.status|status_badge }}">{{ v.status }}</span></td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" class="text-center text-muted py-4">No vouchers yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,557 @@
+{% extends "base.html" %}
+{% load accounting_tags %}
+{% block title %}New Sale{% endblock %}
+{% block page_heading %}New Sale Receipt{% endblock %}
+
+{% block content %}
+<div class="card shadow-sm" style="max-width: 920px;">
+  <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+    <div>
+      <h5 class="fw-bold mb-0"><i class="bi bi-receipt text-primary me-1"></i> New Sale</h5>
+      <div class="text-muted small">Record a new motorcycle sale (or spare part) and post automatically to accounting &amp; inventory.</div>
+    </div>
+    <a href="{% url 'web:dashboard' %}" class="btn btn-sm btn-outline-secondary">Back to Dashboard</a>
+  </div>
+
+  <div class="card-body p-4">
+    <form method="post" id="new-sale-form">
+      {% csrf_token %}
+
+      <!-- Receipt Info -->
+      <div class="row g-3 mb-4">
+        <div class="col-md-3">
+          <label class="form-label small fw-semibold" for="receipt_number">Receipt Number</label>
+          <input type="text" id="receipt_number" value="{{ receipt_preview }}" class="form-control form-control-sm fw-semibold bg-light" readonly>
+          <div class="form-text small">Auto-generated on save.</div>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label small fw-semibold" for="invoice_date">Date</label>
+          <input type="date" id="invoice_date" name="invoice_date" value="{{ today }}" class="form-control form-control-sm" required>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label small fw-semibold" for="sale_type">Sale Type</label>
+          <select id="sale_type" name="sale_type" class="form-select form-select-sm" onchange="toggleCashAccount()">
+            <option value="CASH">Cash Sale</option>
+            <option value="CREDIT">Credit Sale</option>
+            <option value="BANK_TRANSFER">Bank Transfer</option>
+          </select>
+        </div>
+        <div class="col-md-3" id="cash-account-wrap">
+          <label class="form-label small fw-semibold" for="cash_bank_account_id">Receive Into</label>
+          <select id="cash_bank_account_id" name="cash_bank_account_id" class="form-select form-select-sm">
+            {% for cb in cash_bank_accounts %}
+              <option value="{{ cb.id }}" {% if cb.kind == 'CASH' %}selected{% endif %}>{{ cb.display_name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-md-3" id="party-ledger-wrap" style="display:none;">
+          <label class="form-label small fw-semibold text-primary" for="party_ledger_customer_id">Concern Party Ledger *</label>
+          <select id="party_ledger_customer_id" name="party_ledger_customer_id" class="form-select form-select-sm border-primary-subtle" onchange="syncPartyLedgerToCustomer()">
+            <option value="">Select party ledger...</option>
+            {% for c in customers %}
+              <option value="{{ c.id }}"
+                      data-name="{{ c.name }}"
+                      data-address="{{ c.address }}"
+                      data-cnic="{{ c.cnic }}"
+                      data-phone="{{ c.phone }}">
+                {{ c.name }} ({{ c.phone }})
+              </option>
+            {% endfor %}
+          </select>
+          <div class="form-text small">Posts to this party's ledger.</div>
+        </div>
+        <div class="col-md-3" id="bank-account-wrap" style="display:none;">
+          <label class="form-label small fw-semibold text-primary" for="bank_account_id">Bank Account *</label>
+          <select id="bank_account_id" name="bank_account_id" class="form-select form-select-sm border-primary-subtle">
+            {% for b in bank_accounts %}
+              <option value="{{ b.id }}">{{ b.bank_name|default:b.display_name }}{% if b.account_number %} ({{ b.account_number }}){% endif %}</option>
+            {% endfor %}
+          </select>
+          <div class="form-text small">Posts to Bank Transfer Ledger.</div>
+        </div>
+      </div>
+
+      <!-- Customer Details -->
+      <div class="border rounded p-3 bg-light-subtle mb-4">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <span class="fw-semibold small text-uppercase text-secondary">Customer Details</span>
+          <div style="min-width: 220px;">
+            <select id="existing_customer" name="customer_id" class="form-select form-select-sm" onchange="fillCustomer()">
+              <option value="">+ New Walk-in Customer</option>
+              {% for c in customers %}
+                <option value="{{ c.id }}"
+                        data-name="{{ c.name }}"
+                        data-address="{{ c.address }}"
+                        data-cnic="{{ c.cnic }}"
+                        data-phone="{{ c.phone }}">
+                  {{ c.name }} ({{ c.phone }})
+                </option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+        <div class="row g-3">
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold" for="customer_name">Customer Name *</label>
+            <input type="text" id="customer_name" name="customer_name" class="form-control form-control-sm" placeholder="Full name" required>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold" for="customer_cnic">CNIC</label>
+            <input type="text" id="customer_cnic" name="customer_cnic" class="form-control form-control-sm" placeholder="XXXXX-XXXXXXX-X">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold" for="customer_mobile">Mobile Number *</label>
+            <input type="text" id="customer_mobile" name="customer_mobile" class="form-control form-control-sm" placeholder="03XX-XXXXXXX" required>
+          </div>
+          <div class="col-12">
+            <label class="form-label small fw-semibold" for="customer_address">Address</label>
+            <input type="text" id="customer_address" name="customer_address" class="form-control form-control-sm" placeholder="Street, city">
+          </div>
+        </div>
+      </div>
+
+      <!-- Invoice / Transfer-To Details (when buying for someone else) -->
+      <div class="border rounded p-3 bg-light-subtle mb-4">
+        <div class="d-flex justify-content-between align-items-center">
+          <span class="fw-semibold small text-uppercase text-secondary">Invoice Details (Transfer To)</span>
+          <div class="form-check mb-0">
+            <input type="hidden" name="same_as_customer" value="0">
+            <input class="form-check-input" type="checkbox" id="same_as_customer" name="same_as_customer" value="1" checked onchange="toggleInvoiceTo()">
+            <label class="form-check-label small fw-semibold" for="same_as_customer">Same as Customer Details</label>
+          </div>
+        </div>
+        <div id="invoice-to-fields" class="row g-3 mt-1" style="display:none;">
+          <div class="col-12">
+            <div class="small text-muted">
+              Accounting &amp; ledgers stay under <strong>Customer Details</strong> above; the invoice will be issued/transferred to this person.
+            </div>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold" for="invoice_to_name">Invoice To Name *</label>
+            <input type="text" id="invoice_to_name" name="invoice_to_name" class="form-control form-control-sm" placeholder="Recipient full name">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold" for="invoice_to_cnic">CNIC</label>
+            <input type="text" id="invoice_to_cnic" name="invoice_to_cnic" class="form-control form-control-sm" placeholder="XXXXX-XXXXXXX-X">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold" for="invoice_to_phone">Mobile Number</label>
+            <input type="text" id="invoice_to_phone" name="invoice_to_phone" class="form-control form-control-sm" placeholder="03XX-XXXXXXX">
+          </div>
+          <div class="col-12">
+            <label class="form-label small fw-semibold" for="invoice_to_address">Address</label>
+            <input type="text" id="invoice_to_address" name="invoice_to_address" class="form-control form-control-sm" placeholder="Recipient address">
+          </div>
+        </div>
+      </div>
+
+      <!-- Vehicle / Item Details -->
+      <div class="border rounded p-3 bg-light-subtle mb-4">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <span class="fw-semibold small text-uppercase text-secondary">Motorcycle Details</span>
+          <select name="item_type" id="item_type" class="form-select form-select-sm w-auto" onchange="toggleItemType()">
+            <option value="MOTORCYCLE">Motorcycle</option>
+            <option value="SPARE_PART">Spare Part (FIFO)</option>
+          </select>
+        </div>
+
+        <div id="motorcycle-section">
+          {% if not motorcycles %}
+            <div class="alert alert-warning py-2 small mb-2">
+              No motorcycles are currently in stock. <a href="{% url 'web:grn_create' %}" class="alert-link">Receive a motorcycle via GRN first →</a>
+            </div>
+          {% endif %}
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label class="form-label small fw-semibold" for="mc_chassis">Chassis Number (Available Stock) *</label>
+              <select id="mc_chassis" name="chassis_number" class="form-select form-select-sm font-monospace" onchange="selectChassisFromDropdown()">
+                <option value="">— Select Chassis Number ({{ motorcycles|length }} available) —</option>
+                {% for mc in motorcycles %}
+                  <option
+                    value="{{ mc.chassis_number }}"
+                    data-id="{{ mc.id }}"
+                    data-internal="{{ mc.internal_id }}"
+                    data-model="{{ mc.variant.model.brand.name }} {{ mc.variant.model.name }} {{ mc.variant.name }} ({{ mc.variant.model_year }})"
+                    data-engine="{{ mc.engine_number }}"
+                    data-color="{{ mc.color }}"
+                    data-year="{{ mc.variant.model_year }}"
+                    data-status="{{ mc.status }}"
+                    data-price="{{ mc.variant.default_selling_price }}"
+                  >
+                    {{ mc.chassis_number }} — {{ mc.variant.model.brand.name }} {{ mc.variant.model.name }} ({{ mc.color }}) [{{ mc.status }}]
+                  </option>
+                {% endfor %}
+              </select>
+              <input type="hidden" id="motorcycle_id" name="motorcycle_id" value="">
+              <div id="chassis-status" class="small mt-1"></div>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label small fw-semibold" for="mc_model">Model</label>
+              <input type="text" id="mc_model" class="form-control form-control-sm bg-light" readonly placeholder="Auto-filled from chassis #">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold" for="mc_engine">Engine Number</label>
+              <input type="text" id="mc_engine" class="form-control form-control-sm bg-light font-monospace" readonly placeholder="Auto-filled from chassis #">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold" for="mc_color">Color</label>
+              <input type="text" id="mc_color" class="form-control form-control-sm bg-light" readonly placeholder="Auto-filled from chassis #">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold" for="mc_year">Year</label>
+              <input type="text" id="mc_year" class="form-control form-control-sm bg-light" readonly placeholder="Auto-filled from chassis #">
+            </div>
+          </div>
+        </div>
+
+        <div id="spare-part-section" style="display:none;">
+          <div class="row g-3">
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold" for="sp_code">Spare Part Code *</label>
+              <input type="text" id="sp_code" name="spare_part_code" list="sp-code-options"
+                     class="form-control form-control-sm font-monospace text-uppercase"
+                     placeholder="Type or select code..."
+                     autocomplete="off"
+                     oninput="handleSparePartInput('code')"
+                     onchange="lookupSparePart('code', true)">
+              <datalist id="sp-code-options">
+                {% for p in spare_parts %}
+                  <option value="{{ p.item_code }}">{{ p.name }} (Avail: {{ p.quantity_available }})</option>
+                {% endfor %}
+              </datalist>
+            </div>
+            <div class="col-md-5">
+              <label class="form-label small fw-semibold" for="sp_name">Spare Part Name *</label>
+              <input type="text" id="sp_name" name="spare_part_name" list="sp-name-options"
+                     class="form-control form-control-sm"
+                     placeholder="Type or select name..."
+                     autocomplete="off"
+                     oninput="handleSparePartInput('name')"
+                     onchange="lookupSparePart('name', true)">
+              <datalist id="sp-name-options">
+                {% for p in spare_parts %}
+                  <option value="{{ p.name }}">{{ p.item_code }} (Avail: {{ p.quantity_available }})</option>
+                {% endfor %}
+              </datalist>
+            </div>
+            <div class="col-md-3">
+              <label class="form-label small fw-semibold" for="qty">Quantity</label>
+              <input type="number" step="0.001" min="0.001" id="qty" name="qty" value="1" class="form-control form-control-sm" oninput="recalcTotals()">
+            </div>
+            <input type="hidden" id="spare_part_id" name="spare_part_id" value="">
+            <div class="col-12 mt-1"><div id="sp-status" class="small"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tax & Pricing Breakdown -->
+      <div class="border rounded p-3 bg-light-subtle mb-4">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <span class="fw-semibold small text-uppercase text-secondary">Pricing &amp; Tax (PKR)</span>
+          <span class="small text-muted">Enter <strong>Including Sales Tax</strong> — discount deducts first, then Excl., Sales Tax &amp; 1% NEV auto-calculate.</span>
+        </div>
+        <div class="row g-3">
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold" for="incl_sales_tax">Including Sales Tax *</label>
+            <input type="number" step="0.01" min="0" id="incl_sales_tax" name="incl_sales_tax" value="0.00" class="form-control form-control-sm text-end fw-semibold" oninput="recalcTotals()" required>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold" for="discount_amount">
+              Discount {% if not is_admin_role %}<span class="text-danger">(Admin only)</span>{% endif %}
+            </label>
+            <input type="number" step="0.01" min="0" id="discount_amount" name="discount_amount" value="0.00" class="form-control form-control-sm text-end" oninput="recalcTotals()" {% if not is_admin_role %}readonly{% endif %}>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold" for="sales_tax_rate">Sales Tax Rate (%)</label>
+            <input type="number" step="0.01" min="0" max="100" id="sales_tax_rate" name="sales_tax_rate" value="18" class="form-control form-control-sm text-end" oninput="recalcTotals()">
+          </div>
+
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold text-secondary" for="net_incl_display">Net Incl. Sales Tax</label>
+            <input type="text" id="net_incl_display" class="form-control form-control-sm text-end bg-light" value="0.00" readonly>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold text-secondary" for="excl_sales_tax_display">Excluding Sales Tax</label>
+            <input type="text" id="excl_sales_tax_display" class="form-control form-control-sm text-end bg-light" value="0.00" readonly>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold text-secondary" for="sales_tax_display">Sales Tax</label>
+            <input type="text" id="sales_tax_display" class="form-control form-control-sm text-end bg-light" value="0.00" readonly>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold text-secondary" for="nev_display">NEV (1% of Incl. Tax)</label>
+            <input type="hidden" id="nev_rate" name="nev_rate" value="1">
+            <input type="text" id="nev_display" class="form-control form-control-sm text-end bg-light" value="0.00" readonly>
+          </div>
+
+          <div class="col-md-4 offset-md-8">
+            <label class="form-label small fw-semibold text-primary" for="grand_total">Total (PKR)</label>
+            <input type="text" id="grand_total" class="form-control form-control-sm text-end fw-bold fs-6 bg-primary-subtle text-primary border-primary-subtle" value="0.00" readonly>
+          </div>
+        </div>
+      </div>
+
+      <!-- Notes -->
+      <div class="mb-4">
+        <label class="form-label small fw-semibold" for="notes">Notes</label>
+        <textarea id="notes" name="notes" rows="2" class="form-control form-control-sm" placeholder="Optional remarks, payment ref, delivery notes..."></textarea>
+      </div>
+
+      <div class="d-flex justify-content-end gap-2">
+        <a href="{% url 'web:dashboard' %}" class="btn btn-outline-secondary">Cancel</a>
+        <button class="btn btn-primary px-4 fw-semibold" type="submit">
+          <i class="bi bi-check-circle me-1"></i> Save &amp; Post Sale
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+function fillCustomer() {
+  const sel = document.getElementById('existing_customer');
+  const opt = sel.options[sel.selectedIndex];
+  if (!sel.value) {
+    document.getElementById('customer_name').value = '';
+    document.getElementById('customer_address').value = '';
+    document.getElementById('customer_cnic').value = '';
+    document.getElementById('customer_mobile').value = '';
+    return;
+  }
+  document.getElementById('customer_name').value = opt.dataset.name || '';
+  document.getElementById('customer_address').value = opt.dataset.address || '';
+  document.getElementById('customer_cnic').value = opt.dataset.cnic || '';
+  document.getElementById('customer_mobile').value = opt.dataset.phone || '';
+}
+
+let chassisTimer = null;
+
+function clearMotorcycleFields() {
+  document.getElementById('motorcycle_id').value = '';
+  document.getElementById('mc_model').value = '';
+  document.getElementById('mc_color').value = '';
+  document.getElementById('mc_engine').value = '';
+  document.getElementById('mc_year').value = '';
+}
+
+function selectChassisFromDropdown() {
+  const sel = document.getElementById('mc_chassis');
+  const opt = sel.options[sel.selectedIndex];
+  const statusEl = document.getElementById('chassis-status');
+  if (!sel.value || !opt) {
+    clearMotorcycleFields();
+    statusEl.innerHTML = '';
+    return;
+  }
+  document.getElementById('motorcycle_id').value = opt.dataset.id || '';
+  document.getElementById('mc_model').value = opt.dataset.model || '';
+  document.getElementById('mc_engine').value = opt.dataset.engine || '';
+  document.getElementById('mc_color').value = opt.dataset.color || '';
+  document.getElementById('mc_year').value = opt.dataset.year || '';
+
+  const price = parseFloat(opt.dataset.price || '0');
+  if (price > 0) {
+    document.getElementById('incl_sales_tax').value = price.toFixed(2);
+    recalcTotals();
+  }
+
+  if (opt.dataset.status === 'IN_STOCK') {
+    statusEl.innerHTML = `<span class="text-success"><i class="bi bi-check-circle me-1"></i>In Stock (${opt.dataset.internal})</span>`;
+  } else {
+    // Reserved motorcycle: fetch full reserved customer details + remaining deposit
+    lookupChassis(true);
+  }
+}
+
+function handleChassisInput() {
+  clearTimeout(chassisTimer);
+  const val = document.getElementById('mc_chassis').value.trim();
+  if (!val) {
+    clearMotorcycleFields();
+    document.getElementById('chassis-status').innerHTML = '';
+    return;
+  }
+  chassisTimer = setTimeout(() => lookupChassis(false), 250);
+}
+
+async function lookupChassis(showNotFound) {
+  const input = document.getElementById('mc_chassis');
+  const statusEl = document.getElementById('chassis-status');
+  const chassis = input.value.trim().toUpperCase();
+  if (!chassis) {
+    clearMotorcycleFields();
+    statusEl.innerHTML = '';
+    return;
+  }
+
+  try {
+    const resp = await fetch(`{% url 'web:motorcycle_lookup_by_chassis' %}?chassis=${encodeURIComponent(chassis)}`);
+    const data = await resp.json();
+    if (!resp.ok || !data.found) {
+      clearMotorcycleFields();
+      if (showNotFound) {
+        statusEl.innerHTML = `<span class="text-danger"><i class="bi bi-x-circle me-1"></i>${data.error || 'Chassis number not found.'}</span>`;
+      } else {
+        statusEl.innerHTML = '';
+      }
+      return;
+    }
+
+    document.getElementById('motorcycle_id').value = data.id;
+    document.getElementById('mc_chassis').value = data.chassis_number;
+    document.getElementById('mc_model').value = data.model;
+    document.getElementById('mc_color').value = data.color;
+    document.getElementById('mc_engine').value = data.engine_number;
+    document.getElementById('mc_year').value = data.year;
+
+    const price = parseFloat(data.default_selling_price || '0');
+    if (price > 0) {
+      document.getElementById('incl_sales_tax').value = price.toFixed(2);
+      recalcTotals();
+    }
+
+    if (data.status === 'IN_STOCK') {
+      statusEl.innerHTML = `<span class="text-success"><i class="bi bi-check-circle me-1"></i>In Stock (${data.internal_id})</span>`;
+    } else if (data.status === 'RESERVED') {
+      const cust = data.reserved_customer;
+      if (cust) {
+        document.getElementById('existing_customer').value = cust.id;
+        document.getElementById('customer_name').value = cust.name || '';
+        document.getElementById('customer_address').value = cust.address || '';
+        document.getElementById('customer_cnic').value = cust.cnic || '';
+        document.getElementById('customer_mobile').value = cust.phone || '';
+        statusEl.innerHTML = `<span class="text-warning-emphasis"><i class="bi bi-bookmark-check me-1"></i>Reserved for ${cust.name} (Deposit: PKR ${parseFloat(cust.deposit_remaining).toLocaleString('en-US', {minimumFractionDigits:2})})</span>`;
+      } else {
+        statusEl.innerHTML = `<span class="text-warning-emphasis"><i class="bi bi-bookmark-check me-1"></i>Reserved</span>`;
+      }
+    } else {
+      statusEl.innerHTML = `<span class="text-danger"><i class="bi bi-exclamation-triangle me-1"></i>Not available (Status: ${data.status})</span>`;
+    }
+  } catch (err) {
+    statusEl.innerHTML = `<span class="text-danger">Lookup failed. Please try again.</span>`;
+  }
+}
+
+let spTimer = null;
+
+function handleSparePartInput(mode) {
+  clearTimeout(spTimer);
+  const val = document.getElementById(mode === 'code' ? 'sp_code' : 'sp_name').value.trim();
+  if (!val) {
+    document.getElementById('spare_part_id').value = '';
+    document.getElementById(mode === 'code' ? 'sp_name' : 'sp_code').value = '';
+    document.getElementById('sp-status').innerHTML = '';
+    return;
+  }
+  spTimer = setTimeout(() => lookupSparePart(mode, false), 200);
+}
+
+async function lookupSparePart(mode, showNotFound) {
+  const codeEl = document.getElementById('sp_code');
+  const nameEl = document.getElementById('sp_name');
+  const statusEl = document.getElementById('sp-status');
+  const val = (mode === 'code' ? codeEl.value : nameEl.value).trim();
+  if (!val) {
+    document.getElementById('spare_part_id').value = '';
+    statusEl.innerHTML = '';
+    return;
+  }
+  const param = mode === 'code' ? `code=${encodeURIComponent(val)}` : `name=${encodeURIComponent(val)}`;
+  try {
+    const resp = await fetch(`{% url 'web:spare_part_lookup' %}?${param}`);
+    const data = await resp.json();
+    if (!resp.ok || !data.found) {
+      document.getElementById('spare_part_id').value = '';
+      statusEl.innerHTML = showNotFound
+        ? `<span class="text-danger"><i class="bi bi-x-circle me-1"></i>${data.error || 'Spare part not found.'}</span>`
+        : '';
+      return;
+    }
+    document.getElementById('spare_part_id').value = data.id;
+    codeEl.value = data.item_code;
+    nameEl.value = data.name;
+    statusEl.innerHTML = `<span class="text-success"><i class="bi bi-check-circle me-1"></i>${data.item_code} — ${data.name} · Available: <strong>${data.quantity_available} ${data.uom}</strong></span>`;
+    const price = parseFloat(data.default_selling_price || '0');
+    if (price > 0) {
+      const qty = parseFloat(document.getElementById('qty').value) || 1;
+      document.getElementById('incl_sales_tax').value = (price * qty).toFixed(2);
+      recalcTotals();
+    }
+  } catch (err) {
+    statusEl.innerHTML = `<span class="text-danger">Spare part lookup failed.</span>`;
+  }
+}
+
+function toggleInvoiceTo() {
+  const same = document.getElementById('same_as_customer').checked;
+  document.getElementById('invoice-to-fields').style.display = same ? 'none' : 'flex';
+  document.getElementById('invoice_to_name').required = !same;
+}
+
+function toggleItemType() {
+  const isMc = document.getElementById('item_type').value === 'MOTORCYCLE';
+  document.getElementById('motorcycle-section').style.display = isMc ? 'block' : 'none';
+  document.getElementById('spare-part-section').style.display = isMc ? 'none' : 'block';
+  recalcTotals();
+}
+
+function toggleCashAccount() {
+  const mode = document.getElementById('sale_type').value;
+  document.getElementById('cash-account-wrap').style.display = mode === 'CASH' ? 'block' : 'none';
+  document.getElementById('party-ledger-wrap').style.display = mode === 'CREDIT' ? 'block' : 'none';
+  document.getElementById('bank-account-wrap').style.display = mode === 'BANK_TRANSFER' ? 'block' : 'none';
+
+  const partySel = document.getElementById('party_ledger_customer_id');
+  partySel.required = mode === 'CREDIT';
+  const bankSel = document.getElementById('bank_account_id');
+  bankSel.required = mode === 'BANK_TRANSFER';
+
+  if (mode === 'CREDIT') {
+    const existingId = document.getElementById('existing_customer').value;
+    if (existingId && !partySel.value) {
+      partySel.value = existingId;
+    }
+  } else {
+    partySel.value = '';
+  }
+}
+
+function syncPartyLedgerToCustomer() {
+  const partySel = document.getElementById('party_ledger_customer_id');
+  const existingSel = document.getElementById('existing_customer');
+  existingSel.value = partySel.value;
+  fillCustomer();
+}
+
+function fmt(val) {
+  return val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function recalcTotals() {
+  const inclGross = parseFloat(document.getElementById('incl_sales_tax').value) || 0;
+  const disc = parseFloat(document.getElementById('discount_amount').value) || 0;
+  const rate = parseFloat(document.getElementById('sales_tax_rate').value) || 0;
+  const nevRate = parseFloat(document.getElementById('nev_rate').value) || 1;
+
+  // Step 1: Deduct discount FIRST from Including Sales Tax
+  const netIncl = Math.max(0, Math.round((inclGross - disc) * 100) / 100);
+  // Step 2: Back-calculate Excluding Sales Tax at given rate
+  const divisor = 1 + (rate / 100);
+  const exclNet = Math.round((netIncl / divisor) * 100) / 100;
+  // Step 3: Exact residual Sales Tax so excl + tax === netIncl
+  const salesTax = Math.round((netIncl - exclNet) * 100) / 100;
+  // Step 4: NEV = 1% of net Including Sales Tax
+  const nev = Math.round((netIncl * (nevRate / 100)) * 100) / 100;
+  // Step 5: Total = net Including Sales Tax + NEV
+  const total = Math.round((netIncl + nev) * 100) / 100;
+
+  document.getElementById('net_incl_display').value = fmt(netIncl);
+  document.getElementById('excl_sales_tax_display').value = fmt(exclNet);
+  document.getElementById('sales_tax_display').value = fmt(salesTax);
+  document.getElementById('nev_display').value = fmt(nev);
+  document.getElementById('grand_total').value = fmt(total);
+}
+
+recalcTotals();
+</script>
+{% endblock %}

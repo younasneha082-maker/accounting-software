@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% load accounting_tags %}
+{% block title %}Profit &amp; Loss{% endblock %}
+{% block page_heading %}Income Statement (Profit &amp; Loss){% endblock %}
+
+{% block content %}
+<div class="card mb-3 no-print">
+  <div class="card-body py-2">
+    <form method="get" class="row g-2 align-items-end">
+      <div class="col-auto">
+        <label class="form-label small mb-0">From</label>
+        <input type="date" name="start_date" value="{{ start_date|date:'Y-m-d' }}" class="form-control form-control-sm">
+      </div>
+      <div class="col-auto">
+        <label class="form-label small mb-0">To</label>
+        <input type="date" name="end_date" value="{{ end_date|date:'Y-m-d' }}" class="form-control form-control-sm">
+      </div>
+      <div class="col-auto">
+        <button class="btn btn-sm btn-primary" type="submit">Apply</button>
+        <button class="btn btn-sm btn-outline-secondary" type="button" onclick="window.print()">
+          <i class="bi bi-printer"></i> Print
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header bg-white fw-bold">Profit &amp; Loss Statement</div>
+  <div class="table-responsive">
+    <table class="table table-sm mb-0 align-middle">
+      <tbody>
+        <tr class="table-light fw-semibold"><td colspan="2">Income</td></tr>
+        {% for row in data.income_rows %}
+          <tr>
+            <td class="ps-4"><a href="{% url 'web:ledger' %}?account={{ row.account.id }}" class="text-decoration-none">{{ row.account.code }} — {{ row.account.name }}</a></td>
+            <td class="num">{{ row.amount|pkr }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="2" class="ps-4 text-muted small">No income entries.</td></tr>
+        {% endfor %}
+        <tr class="fw-semibold"><td>Total Income</td><td class="num">{{ data.total_income|pkr }}</td></tr>
+
+        <tr class="table-light fw-semibold"><td colspan="2">Cost of Goods Sold (COGS)</td></tr>
+        {% for row in data.cogs_rows %}
+          <tr>
+            <td class="ps-4"><a href="{% url 'web:ledger' %}?account={{ row.account.id }}" class="text-decoration-none">{{ row.account.code }} — {{ row.account.name }}</a></td>
+            <td class="num">{{ row.amount|pkr }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="2" class="ps-4 text-muted small">No COGS entries.</td></tr>
+        {% endfor %}
+        <tr class="fw-semibold"><td>Total COGS</td><td class="num">{{ data.total_cogs|pkr }}</td></tr>
+
+        <tr class="table-primary fw-bold"><td>Gross Profit</td><td class="num">{{ data.gross_profit|pkr }}</td></tr>
+
+        <tr class="table-light fw-semibold"><td colspan="2">Operating Expenses &amp; Separate Charges</td></tr>
+        {% for row in data.expense_rows %}
+          <tr>
+            <td class="ps-4"><a href="{% url 'web:ledger' %}?account={{ row.account.id }}" class="text-decoration-none">{{ row.account.code }} — {{ row.account.name }}</a></td>
+            <td class="num">{{ row.amount|pkr }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="2" class="ps-4 text-muted small">No expense entries.</td></tr>
+        {% endfor %}
+        <tr class="fw-semibold"><td>Total Expenses</td><td class="num">{{ data.total_expense|pkr }}</td></tr>
+
+        <tr class="{% if data.net_profit >= 0 %}table-success{% else %}table-danger{% endif %} fw-bold fs-6">
+          <td>Net Profit / (Loss)</td>
+          <td class="num">{{ data.net_profit|pkr }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

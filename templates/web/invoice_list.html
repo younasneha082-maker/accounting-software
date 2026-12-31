@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% load accounting_tags %}
+{% block title %}Sales Invoices{% endblock %}
+{% block page_heading %}Sales Invoices{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-end mb-3">
+  <a href="{% url 'web:invoice_create' %}" class="btn btn-sm btn-primary"><i class="bi bi-plus-lg"></i> New Sales Invoice</a>
+</div>
+
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-sm table-hover mb-0 align-middle">
+      <thead><tr><th>Invoice #</th><th>Date</th><th>Customer</th><th>Type</th><th class="num">Total</th><th class="num">Paid</th><th>Payment</th><th>Status</th></tr></thead>
+      <tbody>
+        {% for r in rows %}
+          <tr>
+            <td><a href="{% url 'web:invoice_detail' r.invoice.pk %}" class="fw-semibold text-decoration-none">{{ r.invoice.invoice_number }}</a></td>
+            <td>{{ r.invoice.invoice_date|date:"Y-m-d" }}</td>
+            <td>{{ r.invoice.customer.name }}</td>
+            <td class="small">{{ r.invoice.sale_type }}</td>
+            <td class="num">{{ r.invoice.grand_total|pkr }}</td>
+            <td class="num">{{ r.paid|pkr }}</td>
+            <td><span class="badge {{ r.invoice.payment_status|status_badge }}">{{ r.invoice.payment_status }}</span></td>
+            <td><span class="badge {{ r.invoice.status|status_badge }}">{{ r.invoice.status }}</span></td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="8" class="text-center text-muted py-4">No sales invoices yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

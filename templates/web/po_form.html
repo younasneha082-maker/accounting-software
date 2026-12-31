@@ -1,0 +1,533 @@
+{% extends "base.html" %}
+{% block title %}Place Purchase Order{% endblock %}
+{% block page_heading %}Place New Purchase Order{% endblock %}
+
+{% block extra_head %}
+<style>
+  @media print {
+    @page { size: A4 portrait; margin: 12mm; }
+    body { background: #fff !important; }
+    .no-print { display: none !important; }
+    #po-print-preview {
+      display: block !important;
+      border: 1px solid #d0d7de !important;
+      box-shadow: none !important;
+      max-width: 100% !important;
+      margin: 0 !important;
+    }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div id="po-form-card" class="card shadow-sm no-print" style="max-width: 960px;">
+  <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+    <div>
+      <h5 class="fw-bold mb-0"><i class="bi bi-cart-plus text-primary me-1"></i> New Purchase Order</h5>
+      <div class="text-muted small">Add multiple models or parts with their own prices. Receiving automatically pulls oldest order prices first (FIFO).</div>
+    </div>
+    <a href="{% url 'web:po_list' %}" class="btn btn-sm btn-outline-secondary">All Orders</a>
+  </div>
+
+  <div class="card-body p-4">
+    <form method="post" id="po-form">
+      {% csrf_token %}
+      <div class="row g-3 mb-3">
+        <div class="col-md-3">
+          <label class="form-label small fw-semibold">Order Number</label>
+          <input type="text" value="{{ po_preview }}" class="form-control form-control-sm fw-semibold bg-light" readonly>
+          <div class="form-text small">Auto-generated on save.</div>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label small fw-semibold" for="po_supplier_id">Supplier *</label>
+          <select id="po_supplier_id" name="supplier_id" class="form-select form-select-sm" onchange="togglePoNewSupplier()">
+            {% for s in suppliers %}
+              <option value="{{ s.id }}" {% if s.name == 'Atlas Honda' %}selected{% endif %}>{{ s.name }}</option>
+            {% endfor %}
+            <option value="__OTHER__">Other (Enter Supplier Name)</option>
+          </select>
+        </div>
+        <div class="col-md-2">
+          <label class="form-label small fw-semibold">Order Date *</label>
+          <input type="date" name="order_date" value="{{ today }}" class="form-control form-control-sm" required>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label small fw-semibold">Order Type *</label>
+          <select id="po_order_type" name="order_type" class="form-select form-select-sm" onchange="resetPoRows()">
+            <option value="MOTORCYCLE_VARIANT">Bike Order (Motorcycles)</option>
+            <option value="SPARE_PART">Spare Parts Order</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="po-new-supplier" class="row g-2 border rounded p-3 bg-light-subtle mb-3" style="display:none;">
+        <div class="col-md-7">
+          <input type="text" id="po_new_sup_name" name="new_supplier_name" class="form-control form-control-sm" placeholder="New supplier name *">
+        </div>
+        <div class="col-md-5">
+          <input type="text" name="new_supplier_phone" class="form-control form-control-sm" placeholder="Phone (optional)">
+        </div>
+      </div>
+
+      <!-- Multi-Line Order Items -->
+      <div class="border rounded p-3 bg-light-subtle mb-3">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <span class="small fw-semibold text-uppercase text-secondary">Order Items &amp; Prices</span>
+          <button type="button" class="btn btn-sm btn-outline-primary" onclick="addPoRow()">
+            <i class="bi bi-plus-lg"></i> Add Row
+          </button>
+        </div>
+
+        <div id="po-lines-container" class="d-flex flex-column gap-2"></div>
+
+        <div class="row justify-content-end mt-3">
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold text-primary mb-0">Order Grand Total (PKR)</label>
+            <input type="text" id="po_grand_total" class="form-control form-control-sm text-end fw-bold fs-6 bg-primary-subtle text-primary border-primary-subtle" value="0.00" readonly>
+          </div>
+        </div>
+      </div>
+
+      <!-- Payment Source (Where Money Is Used) -->
+      <div class="border rounded p-3 bg-light-subtle mb-3">
+        <div class="small fw-semibold text-uppercase text-secondary mb-2">
+          <i class="bi bi-wallet2 text-primary me-1"></i> Payment Source (Where Money Is Used)
+        </div>
+        <div class="row g-3 align-items-end">
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold" for="po_payment_mode">Payment Method *</label>
+            <select id="po_payment_mode" name="payment_mode" class="form-select form-select-sm" onchange="togglePoPaymentMode()">
+              <option value="CREDIT">Credit (On Account)</option>
+              <option value="CASH">Cash (Cash in Hand)</option>
+              <option value="BANK_TRANSFER">Bank Transfer</option>
+            </select>
+          </div>
+          <div class="col-md-4" id="po-cash-wrap" style="display:none;">
+            <label class="form-label small fw-semibold" for="po_cash_account_id">Cash Account *</label>
+            <select id="po_cash_account_id" name="cash_account_id" class="form-select form-select-sm">
+              {% for c in cash_accounts %}
+                <option value="{{ c.id }}">{{ c.display_name }} ({{ c.account.code }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-4" id="po-bank-wrap" style="display:none;">
+            <label class="form-label small fw-semibold" for="po_bank_account_id">Bank Account *</label>
+            <select id="po_bank_account_id" name="bank_account_id" class="form-select form-select-sm">
+              {% for b in bank_accounts %}
+                <option value="{{ b.id }}">{{ b.bank_name|default:b.display_name }} ({{ b.account.code }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-8" id="po-credit-hint">
+            <div class="small text-muted pb-1">
+              <i class="bi bi-info-circle me-1"></i> No money leaves now. Balance posts to the Supplier's Party Ledger when goods are received (Dr Inventory / Cr GRNI).
+            </div>
+          </div>
+          <div class="col-md-4" id="po-cash-hint" style="display:none;">
+            <div class="small text-success pb-1">
+              <i class="bi bi-arrow-left-right me-1"></i> Posts <strong>Dr Supplier Advances / Cr Cash</strong> (Cash Ledger &amp; Party Ledger).
+            </div>
+          </div>
+          <div class="col-md-4" id="po-bank-hint" style="display:none;">
+            <div class="small text-primary pb-1">
+              <i class="bi bi-arrow-left-right me-1"></i> Posts <strong>Dr Supplier Advances / Cr Bank</strong> (Bank Ledger &amp; Party Ledger).
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="row g-3 mb-4">
+        <div class="col-md-4">
+          <label class="form-label small fw-semibold">Expected Delivery Date</label>
+          <input type="date" name="expected_delivery_date" class="form-control form-control-sm">
+        </div>
+        <div class="col-md-8">
+          <label class="form-label small fw-semibold">Notes</label>
+          <input type="text" name="notes" class="form-control form-control-sm" placeholder="Optional order remarks">
+        </div>
+      </div>
+
+      <div class="d-flex flex-wrap justify-content-end gap-2">
+        <a href="{% url 'web:po_list' %}" class="btn btn-outline-secondary">Cancel</a>
+        <button type="button" class="btn btn-outline-secondary fw-semibold" onclick="printPoForm()">
+          <i class="bi bi-printer me-1"></i> Print
+        </button>
+        <button type="submit" name="print_after_save" value="1" class="btn btn-success px-3 fw-semibold">
+          <i class="bi bi-printer-fill me-1"></i> Save &amp; Print
+        </button>
+        <button type="submit" class="btn btn-primary px-4 fw-semibold">
+          <i class="bi bi-check-circle me-1"></i> Save Order
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Print-only slip: populated dynamically with ONLY filled fields and figures -->
+<div id="po-print-preview" class="card p-4" style="display:none; max-width:900px;"></div>
+
+<!-- Hidden templates for bike & spare part options -->
+<template id="variant-options-tpl">
+  <option value="">Select model...</option>
+  {% for v in variants %}
+    <option value="{{ v.id }}" data-model="{{ v.model.name }}" data-color="{{ v.default_color|default:'' }}">{{ v.model.brand.name }} {{ v.model.name }} {{ v.name }} ({{ v.model_year }}){% if v.default_color %} — {{ v.default_color }}{% endif %}</option>
+  {% endfor %}
+</template>
+<datalist id="po-sp-codes">
+  {% for p in spare_parts %}<option value="{{ p.item_code }}">{{ p.name }}</option>{% endfor %}
+</datalist>
+<datalist id="po-sp-names">
+  {% for p in spare_parts %}<option value="{{ p.name }}">{{ p.item_code }}</option>{% endfor %}
+</datalist>
+
+<script>
+function togglePoNewSupplier() {
+  const isNew = document.getElementById('po_supplier_id').value === '__OTHER__';
+  document.getElementById('po-new-supplier').style.display = isNew ? 'flex' : 'none';
+  document.getElementById('po_new_sup_name').required = isNew;
+  // When switching supplier: clear auto-filled prices for Other, or re-fetch DB prices for known supplier
+  document.querySelectorAll('.po-row').forEach(row => {
+    const sel = row.querySelector('.po-variant-select');
+    const priceEl = row.querySelector('.po-price');
+    const hintEl = row.querySelector('.po-price-hint');
+    if (!sel || !priceEl) return;
+    if (isNew) {
+      if (priceEl.dataset.autofilled === '1') {
+        priceEl.value = '';
+        priceEl.dataset.autofilled = '0';
+      }
+      if (hintEl) {
+        hintEl.textContent = 'Enter price manually';
+        hintEl.className = 'small text-muted po-price-hint';
+      }
+    } else if (sel.value) {
+      fetchVariantPrice(sel);
+    } else if (hintEl) {
+      hintEl.textContent = '';
+    }
+  });
+  recalcPoTotal();
+}
+
+function resetPoRows() {
+  document.getElementById('po-lines-container').innerHTML = '';
+  addPoRow();
+  recalcPoTotal();
+}
+
+function addPoRow() {
+  const type = document.getElementById('po_order_type').value;
+  const container = document.getElementById('po-lines-container');
+  const row = document.createElement('div');
+  row.className = 'row g-2 align-items-end border rounded p-2 bg-white po-row';
+
+  if (type === 'MOTORCYCLE_VARIANT') {
+    const opts = document.getElementById('variant-options-tpl').innerHTML;
+    row.innerHTML = `
+      <div class="col-md-5">
+        <label class="form-label small mb-1">Bike Model / Variant *</label>
+        <select name="line_variant_id" class="form-select form-select-sm po-variant-select" onchange="fetchVariantPrice(this)" required>${opts}</select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small mb-1">Quantity *</label>
+        <input type="number" step="1" min="1" name="line_qty" value="1" class="form-control form-control-sm text-end po-qty" oninput="recalcPoTotal()" required>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small mb-1">Unit Price *</label>
+        <input type="number" step="0.01" min="0" name="line_unit_price" value="" placeholder="0.00" class="form-control form-control-sm text-end po-price" oninput="this.dataset.autofilled='0'; recalcPoTotal()" required>
+        <div class="small text-muted po-price-hint" style="font-size:0.7rem;"></div>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small mb-1">Line Total</label>
+        <input type="text" class="form-control form-control-sm text-end bg-light po-line-total" value="0.00" readonly>
+      </div>
+      <div class="col-md-1 text-end">
+        <button type="button" class="btn btn-sm btn-outline-danger" onclick="removePoRow(this)" title="Remove row"><i class="bi bi-trash"></i></button>
+      </div>`;
+  } else {
+    row.innerHTML = `
+      <div class="col-md-2">
+        <label class="form-label small mb-1">Part Code</label>
+        <input type="text" name="line_part_code" list="po-sp-codes" class="form-control form-control-sm font-monospace text-uppercase po-part-code" placeholder="Code" onchange="lookupPoSp(this, 'code')">
+      </div>
+      <div class="col-md-3">
+        <label class="form-label small mb-1">Part Name *</label>
+        <input type="text" name="line_part_name" list="po-sp-names" class="form-control form-control-sm po-part-name" placeholder="Part name" onchange="lookupPoSp(this, 'name')" required>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small mb-1">Qty *</label>
+        <input type="number" step="0.001" min="0.001" name="line_qty" value="1" class="form-control form-control-sm text-end po-qty" oninput="recalcPoTotal()" required>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small mb-1">Unit Price *</label>
+        <input type="number" step="0.01" min="0" name="line_unit_price" value="0.00" class="form-control form-control-sm text-end po-price" oninput="recalcPoTotal()" required>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small mb-1">Line Total</label>
+        <input type="text" class="form-control form-control-sm text-end bg-light po-line-total" value="0.00" readonly>
+      </div>
+      <div class="col-md-1 text-end">
+        <button type="button" class="btn btn-sm btn-outline-danger" onclick="removePoRow(this)" title="Remove row"><i class="bi bi-trash"></i></button>
+      </div>`;
+  }
+  container.appendChild(row);
+  recalcPoTotal();
+}
+
+function removePoRow(btn) {
+  const rows = document.querySelectorAll('.po-row');
+  if (rows.length > 1) {
+    btn.closest('.po-row').remove();
+    recalcPoTotal();
+  }
+}
+
+async function fetchVariantPrice(sel) {
+  const row = sel.closest('.po-row');
+  const priceEl = row.querySelector('.po-price');
+  const hintEl = row.querySelector('.po-price-hint');
+  const supplierId = document.getElementById('po_supplier_id').value;
+  const variantId = sel.value;
+
+  if (supplierId === '__OTHER__') {
+    if (priceEl.dataset.autofilled === '1') {
+      priceEl.value = '';
+      priceEl.dataset.autofilled = '0';
+    }
+    if (hintEl) {
+      hintEl.textContent = 'Enter price manually';
+      hintEl.className = 'small text-muted po-price-hint';
+    }
+    recalcPoTotal();
+    return;
+  }
+
+  if (!variantId) {
+    if (hintEl) hintEl.textContent = '';
+    return;
+  }
+
+  try {
+    const resp = await fetch(`{% url 'web:variant_price_lookup' %}?supplier_id=${encodeURIComponent(supplierId)}&variant_id=${encodeURIComponent(variantId)}`);
+    const data = await resp.json();
+    if (resp.ok && data.found && data.unit_price) {
+      priceEl.value = data.unit_price;
+      priceEl.dataset.autofilled = '1';
+      if (hintEl) {
+        hintEl.textContent = data.label || 'Autofilled from DB';
+        hintEl.className = 'small text-success po-price-hint';
+      }
+    } else {
+      if (priceEl.dataset.autofilled === '1') {
+        priceEl.value = '';
+        priceEl.dataset.autofilled = '0';
+      }
+      if (hintEl) {
+        hintEl.textContent = 'No saved price — enter manually';
+        hintEl.className = 'small text-muted po-price-hint';
+      }
+    }
+  } catch (err) {
+    if (hintEl) hintEl.textContent = '';
+  }
+  recalcPoTotal();
+}
+
+async function lookupPoSp(el, mode) {
+  const row = el.closest('.po-row');
+  const codeEl = row.querySelector('.po-part-code');
+  const nameEl = row.querySelector('.po-part-name');
+  const val = (mode === 'code' ? codeEl.value : nameEl.value).trim();
+  if (!val) return;
+  const param = mode === 'code' ? `code=${encodeURIComponent(val)}` : `name=${encodeURIComponent(val)}`;
+  try {
+    const resp = await fetch(`{% url 'web:spare_part_lookup' %}?${param}`);
+    if (!resp.ok) return;
+    const data = await resp.json();
+    if (data.found) {
+      codeEl.value = data.item_code;
+      nameEl.value = data.name;
+    }
+  } catch (err) {}
+}
+
+function recalcPoTotal() {
+  let grand = 0;
+  document.querySelectorAll('.po-row').forEach(r => {
+    const q = parseFloat(r.querySelector('.po-qty').value) || 0;
+    const p = parseFloat(r.querySelector('.po-price').value) || 0;
+    const lt = q * p;
+    grand += lt;
+    r.querySelector('.po-line-total').value = lt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  });
+  document.getElementById('po_grand_total').value = grand.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function togglePoPaymentMode() {
+  const mode = document.getElementById('po_payment_mode').value;
+  document.getElementById('po-cash-wrap').style.display = mode === 'CASH' ? 'block' : 'none';
+  document.getElementById('po-cash-hint').style.display = mode === 'CASH' ? 'block' : 'none';
+  document.getElementById('po-bank-wrap').style.display = mode === 'BANK_TRANSFER' ? 'block' : 'none';
+  document.getElementById('po-bank-hint').style.display = mode === 'BANK_TRANSFER' ? 'block' : 'none';
+  document.getElementById('po-credit-hint').style.display = mode === 'CREDIT' ? 'block' : 'none';
+}
+
+function escHtml(str) {
+  return String(str || '').replace(/[&<>"']/g, ch => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[ch]));
+}
+
+function fmtPkr(n) {
+  return 'PKR ' + (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function fmtQty(n) {
+  const num = Number(n) || 0;
+  if (Number.isInteger(num)) return String(num);
+  return String(parseFloat(num.toFixed(3)));
+}
+
+function buildPoPrintPreview() {
+  const preview = document.getElementById('po-print-preview');
+  const poNumber = document.querySelector('input[value="{{ po_preview }}"]')?.value || '{{ po_preview }}';
+  const orderDate = document.querySelector('input[name="order_date"]')?.value || '';
+  const expectedDate = document.querySelector('input[name="expected_delivery_date"]')?.value || '';
+  const notes = (document.querySelector('input[name="notes"]')?.value || '').trim();
+  const type = document.getElementById('po_order_type').value;
+
+  const supSel = document.getElementById('po_supplier_id');
+  const isNewSup = supSel.value === '__OTHER__';
+  const supName = isNewSup
+    ? (document.getElementById('po_new_sup_name')?.value || '').trim()
+    : (supSel.options[supSel.selectedIndex]?.text || '').trim();
+  const supPhone = isNewSup
+    ? (document.querySelector('input[name="new_supplier_phone"]')?.value || '').trim()
+    : '';
+
+  const paySel = document.getElementById('po_payment_mode');
+  const payMode = paySel.value;
+  const payLabel = paySel.options[paySel.selectedIndex]?.text || payMode;
+  let payAccount = '';
+  if (payMode === 'CASH') {
+    const cSel = document.getElementById('po_cash_account_id');
+    payAccount = (cSel.options[cSel.selectedIndex]?.text || '').trim();
+  } else if (payMode === 'BANK_TRANSFER') {
+    const bSel = document.getElementById('po_bank_account_id');
+    payAccount = (bSel.options[bSel.selectedIndex]?.text || '').trim();
+  }
+
+  const filledRows = [];
+  let grand = 0;
+  let totalQty = 0;
+
+  document.querySelectorAll('.po-row').forEach(r => {
+    const q = parseFloat(r.querySelector('.po-qty')?.value) || 0;
+    const p = parseFloat(r.querySelector('.po-price')?.value) || 0;
+    if (q <= 0) return;
+    if (type === 'MOTORCYCLE_VARIANT') {
+      const sel = r.querySelector('.po-variant-select');
+      if (!sel || !sel.value) return;
+      const opt = sel.options[sel.selectedIndex];
+      const model = opt?.dataset?.model || opt?.text || '';
+      const color = opt?.dataset?.color || '—';
+      const lt = q * p;
+      grand += lt;
+      totalQty += q;
+      filledRows.push({ kind: 'bike', model, color, qty: q, price: p, total: lt });
+    } else {
+      const code = (r.querySelector('.po-part-code')?.value || '').trim().toUpperCase();
+      const name = (r.querySelector('.po-part-name')?.value || '').trim();
+      if (!code && !name) return;
+      const lt = q * p;
+      grand += lt;
+      totalQty += q;
+      const label = code && name ? `${code} — ${name}` : (name || code);
+      filledRows.push({ kind: 'part', label, qty: q, price: p, total: lt });
+    }
+  });
+
+  const metaRight = [];
+  if (orderDate) metaRight.push(`<div><strong>Order Date:</strong> ${escHtml(orderDate)}</div>`);
+  if (expectedDate) metaRight.push(`<div><strong>Expected Delivery:</strong> ${escHtml(expectedDate)}</div>`);
+  if (payLabel) metaRight.push(`<div><strong>Payment Method:</strong> ${escHtml(payLabel)}</div>`);
+  if (payAccount) metaRight.push(`<div><strong>Account:</strong> ${escHtml(payAccount)}</div>`);
+
+  const supHtml = supName
+    ? `<div class="row g-3 mb-4"><div class="col-md-6">
+        <div class="small text-muted text-uppercase fw-semibold">Supplier</div>
+        <div class="fw-bold fs-6">${escHtml(supName)}</div>
+        ${supPhone ? `<div class="small text-muted">Phone: ${escHtml(supPhone)}</div>` : ''}
+      </div></div>`
+    : '';
+
+  const isBike = type === 'MOTORCYCLE_VARIANT';
+  const rowsHtml = filledRows.map((item, i) => isBike
+    ? `<tr>
+        <td class="text-muted">${i + 1}</td>
+        <td><strong>${escHtml(item.model)}</strong></td>
+        <td>${escHtml(item.color)}</td>
+        <td class="num">${fmtQty(item.qty)}</td>
+        <td class="num">${fmtPkr(item.price)}</td>
+        <td class="num fw-semibold">${fmtPkr(item.total)}</td>
+      </tr>`
+    : `<tr>
+        <td class="text-muted">${i + 1}</td>
+        <td><strong>${escHtml(item.label)}</strong></td>
+        <td class="num">${fmtQty(item.qty)}</td>
+        <td class="num">${fmtPkr(item.price)}</td>
+        <td class="num fw-semibold">${fmtPkr(item.total)}</td>
+      </tr>`
+  ).join('');
+
+  preview.innerHTML = `
+    <div class="d-flex justify-content-between align-items-start border-bottom pb-3 mb-3">
+      <div>
+        <h4 class="fw-bold mb-1">PURCHASE ORDER</h4>
+        ${poNumber ? `<div class="text-muted small">Order #: <strong class="text-dark">${escHtml(poNumber)}</strong></div>` : ''}
+      </div>
+      <div class="text-end small">${metaRight.join('')}</div>
+    </div>
+    ${supHtml}
+    ${filledRows.length ? `
+    <table class="table table-sm table-bordered align-middle mb-3">
+      <thead class="table-light">
+        <tr>
+          <th style="width:48px;">#</th>
+          ${isBike ? '<th>Model</th><th>Color</th>' : '<th>Item</th>'}
+          <th class="num">Ordered</th>
+          <th class="num">Unit Price</th>
+          <th class="num">Line Total</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+      <tfoot class="table-light fw-bold">
+        <tr>
+          <td colspan="${isBike ? 3 : 2}" class="text-end">Total</td>
+          <td class="num">${fmtQty(totalQty)}</td>
+          <td></td>
+          <td class="num text-primary">${fmtPkr(grand)}</td>
+        </tr>
+      </tfoot>
+    </table>` : ''}
+    ${notes ? `<div class="mt-2"><div class="small text-muted text-uppercase fw-semibold mb-1">Notes</div><div class="small border rounded p-2 bg-light">${escHtml(notes)}</div></div>` : ''}
+  `;
+  return filledRows.length;
+}
+
+function printPoForm() {
+  const count = buildPoPrintPreview();
+  if (!count) {
+    alert('Please fill at least one item row before printing.');
+    return;
+  }
+  window.print();
+}
+
+window.addEventListener('beforeprint', buildPoPrintPreview);
+
+togglePoNewSupplier();
+togglePoPaymentMode();
+addPoRow();
+</script>
+{% endblock %}

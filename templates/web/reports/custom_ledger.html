@@ -1,0 +1,209 @@
+{% extends "base.html" %}
+{% load accounting_tags %}
+{% block title %}{{ account.name }} Ledger{% endblock %}
+{% block page_heading %}{{ account.code }} — {{ account.name }}{% endblock %}
+
+{% block content %}
+<!-- KPI Summary Cards (like Cash & Bank Ledger) -->
+<div class="row g-3 mb-3">
+  <div class="col-md-3">
+    <div class="card p-3 h-100">
+      <div class="small text-muted">Opening Balance</div>
+      <div class="kpi-value">{{ opening_balance|pkr }}</div>
+      <div class="small text-muted mt-1">{{ account.account_type }} · Code {{ account.code }}</div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card p-3 h-100">
+      <div class="small text-muted">Total Debit (Dr)</div>
+      <div class="kpi-value text-primary">{{ total_debit|pkr }}</div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card p-3 h-100">
+      <div class="small text-muted">Total Credit (Cr)</div>
+      <div class="kpi-value text-danger">{{ total_credit|pkr }}</div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card p-3 h-100 border-primary-subtle">
+      <div class="small text-muted">Closing Balance</div>
+      <div class="kpi-value {% if closing_balance >= 0 %}text-success{% else %}text-danger{% endif %}">{{ closing_balance|pkr }}</div>
+      <div class="small text-muted mt-1">
+        <a href="{% url 'web:trial_balance' %}" class="text-decoration-none">View in Trial Balance →</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Add Entry Directly Into This Ledger (Double-Entry) -->
+<div class="card shadow-sm mb-3 no-print">
+  <div class="card-header bg-white fw-semibold d-flex justify-content-between align-items-center py-2">
+    <span><i class="bi bi-plus-circle text-primary me-1"></i> Record Entry in {{ account.name }} (Double-Entry)</span>
+    <form method="post" action="{% url 'web:custom_ledger_toggle_sidebar' account.id %}" class="d-inline">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-sm {% if account.show_in_sidebar %}btn-outline-secondary{% else %}btn-outline-primary{% endif %} py-0">
+        {% if account.show_in_sidebar %}
+          <i class="bi bi-pin-angle-fill me-1"></i>Pinned in Sidebar (Unpin)
+        {% else %}
+          <i class="bi bi-pin-angle me-1"></i>Pin to Sidebar
+        {% endif %}
+      </button>
+    </form>
+  </div>
+  <div class="card-body py-3">
+    <form method="post" class="row g-2 align-items-end">
+      {% csrf_token %}
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold mb-1">Date *</label>
+        <input type="date" name="entry_date" value="{{ today }}" class="form-control form-control-sm" required>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold mb-1">Entry Type *</label>
+        <select name="entry_type" class="form-select form-select-sm">
+          {% if account.normal_balance == 'CR' %}
+            <option value="RECEIVED">Credit / Received In</option>
+            <option value="SPENT">Debit / Paid Out</option>
+          {% else %}
+            <option value="SPENT">Debit / Paid Out</option>
+            <option value="RECEIVED">Credit / Received In</option>
+          {% endif %}
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold mb-1">Name / Party *</label>
+        <input type="text" name="name" class="form-control form-control-sm" placeholder="Person / payee" required>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label small fw-semibold mb-1">Details / Description *</label>
+        <input type="text" name="where_spent" class="form-control form-control-sm" placeholder="What this entry is for" required>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label small fw-semibold mb-1">Amount (PKR) *</label>
+        <input type="number" step="0.01" min="0.01" name="amount" class="form-control form-control-sm text-end fw-semibold" placeholder="0.00" required>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold mb-1">Paid Via / Offset</label>
+        <select id="cl_pay_mode" name="payment_mode" class="form-select form-select-sm" onchange="toggleClMode()">
+          <option value="CASH">Cash Ledger</option>
+          <option value="BANK_TRANSFER">Bank Ledger</option>
+          <option value="CREDIT">Credit (Party)</option>
+        </select>
+      </div>
+      <div class="col-md-3" id="cl-cash-wrap">
+        <label class="form-label small fw-semibold mb-1">Cash Account</label>
+        <select name="cash_account_id" class="form-select form-select-sm">
+          {% for cb in cash_accounts %}<option value="{{ cb.id }}">{{ cb.display_name }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-md-3" id="cl-bank-wrap" style="display:none;">
+        <label class="form-label small fw-semibold mb-1">Bank Account</label>
+        <select name="bank_account_id" class="form-select form-select-sm">
+          {% for b in bank_accounts %}<option value="{{ b.id }}">{{ b.bank_name|default:b.display_name }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-md-3" id="cl-party-wrap" style="display:none;">
+        <label class="form-label small fw-semibold mb-1">Party *</label>
+        <select id="cl_party_key" name="party_key" class="form-select form-select-sm">
+          <option value="">Select party...</option>
+          {% if suppliers %}
+            <optgroup label="Suppliers">
+              {% for s in suppliers %}<option value="{{ s.key }}">{{ s.obj.name }}</option>{% endfor %}
+            </optgroup>
+          {% endif %}
+          {% if customers %}
+            <optgroup label="Customers">
+              {% for c in customers %}<option value="{{ c.key }}">{{ c.obj.name }}</option>{% endfor %}
+            </optgroup>
+          {% endif %}
+        </select>
+      </div>
+      <div class="col-md-3 ms-auto text-end">
+        <button type="submit" class="btn btn-sm btn-primary w-100 fw-semibold">
+          <i class="bi bi-check-circle me-1"></i> Post Entry to Ledger
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Date Filter -->
+<div class="card mb-3 no-print">
+  <div class="card-body py-2">
+    <form method="get" class="row g-2 align-items-end">
+      <div class="col-auto">
+        <label class="form-label small mb-0">From</label>
+        <input type="date" name="start_date" value="{{ start_date|date:'Y-m-d' }}" class="form-control form-control-sm">
+      </div>
+      <div class="col-auto">
+        <label class="form-label small mb-0">To</label>
+        <input type="date" name="end_date" value="{{ end_date|date:'Y-m-d' }}" class="form-control form-control-sm">
+      </div>
+      <div class="col-auto d-flex gap-1">
+        <button class="btn btn-sm btn-primary" type="submit">Filter</button>
+        <button class="btn btn-sm btn-outline-secondary" type="button" onclick="window.print()">
+          <i class="bi bi-printer"></i> Print
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Entries Table -->
+<div class="card shadow-sm">
+  <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center py-2">
+    <span>{{ account.code }} — {{ account.name }} Ledger ({{ rows|length }} entr{{ rows|length|pluralize:"y,ies" }})</span>
+    <span class="small text-muted fw-normal">Opening: <strong>{{ opening_balance|pkr }}</strong></span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm table-hover mb-0 align-middle">
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Ref #</th>
+          <th>Name / Party</th>
+          <th>Details</th>
+          <th>Voucher #</th>
+          <th class="num">Debit</th>
+          <th class="num">Credit</th>
+          <th class="num">Balance</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+          <tr>
+            <td>{{ r.line.voucher.voucher_date|date:"Y-m-d" }}</td>
+            <td>{% if r.receipt_no %}<code>{{ r.receipt_no }}</code>{% else %}—{% endif %}</td>
+            <td>{{ r.party_name|default:"—" }}</td>
+            <td class="small">{{ r.details|default:r.line.description }}</td>
+            <td><a href="{% url 'web:voucher_detail' r.line.voucher.pk %}" class="text-decoration-none">{{ r.line.voucher.voucher_number }}</a></td>
+            <td class="num text-primary">{% if r.line.debit %}{{ r.line.debit|pkr }}{% else %}—{% endif %}</td>
+            <td class="num text-danger">{% if r.line.credit %}{{ r.line.credit|pkr }}{% else %}—{% endif %}</td>
+            <td class="num fw-semibold">{{ r.running_balance|pkr }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="8" class="text-center text-muted py-4">No posted entries in this ledger yet. Use the form above to record your first entry.</td></tr>
+        {% endfor %}
+      </tbody>
+      <tfoot class="table-light fw-bold">
+        <tr>
+          <td colspan="5">Totals / Closing Balance</td>
+          <td class="num text-primary">{{ total_debit|pkr }}</td>
+          <td class="num text-danger">{{ total_credit|pkr }}</td>
+          <td class="num">{{ closing_balance|pkr }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</div>
+
+<script>
+function toggleClMode() {
+  const mode = document.getElementById('cl_pay_mode').value;
+  document.getElementById('cl-cash-wrap').style.display = mode === 'CASH' ? 'block' : 'none';
+  document.getElementById('cl-bank-wrap').style.display = mode === 'BANK_TRANSFER' ? 'block' : 'none';
+  document.getElementById('cl-party-wrap').style.display = mode === 'CREDIT' ? 'block' : 'none';
+  document.getElementById('cl_party_key').required = mode === 'CREDIT';
+}
+</script>
+{% endblock %}

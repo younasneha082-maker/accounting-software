@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+{% load accounting_tags %}
+{% block title %}Purchased Accounts{% endblock %}
+{% block page_heading %}Purchased Accounts Ledger (Motorcycles &amp; Spare Parts){% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-3">
+  <div class="col-md-4">
+    <div class="card p-3 h-100">
+      <div class="small text-muted">Purchased Account of Motorcycle</div>
+      <div class="kpi-value text-primary">{{ mc_total|pkr }}</div>
+      <div class="small text-muted mt-1">
+        {{ mc_qty_total|floatformat:0 }} bike(s) purchased
+        {% if mc_acct %}· <a href="{% url 'web:ledger' %}?account={{ mc_acct.id }}" class="text-decoration-none">GL {{ mc_acct.code }}</a>{% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="card p-3 h-100">
+      <div class="small text-muted">Purchased Account of Spare Parts</div>
+      <div class="kpi-value text-info-emphasis">{{ sp_total|pkr }}</div>
+      <div class="small text-muted mt-1">
+        {{ sp_qty_total }} unit(s) purchased
+        {% if sp_acct %}· <a href="{% url 'web:ledger' %}?account={{ sp_acct.id }}" class="text-decoration-none">GL {{ sp_acct.code }}</a>{% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="card p-3 h-100">
+      <div class="small text-muted">Combined Total Purchases</div>
+      <div class="kpi-value text-success">{{ grand_total|pkr }}</div>
+      <div class="small text-muted mt-1">Motorcycles + Spare Parts</div>
+    </div>
+  </div>
+</div>
+
+<div class="card mb-3 no-print">
+  <div class="card-body py-2">
+    <form method="get" class="row g-2 align-items-end">
+      <div class="col-auto">
+        <div class="btn-group btn-group-sm">
+          <a href="{% url 'web:purchased_accounts' %}?type=all{% if selected_supplier_id %}&supplier={{ selected_supplier_id }}{% endif %}{% if start_date %}&start_date={{ start_date|date:'Y-m-d' }}{% endif %}{% if end_date %}&end_date={{ end_date|date:'Y-m-d' }}{% endif %}" class="btn {% if filter_type == 'all' %}btn-primary{% else %}btn-outline-secondary{% endif %}">All</a>
+          <a href="{% url 'web:purchased_accounts' %}?type=bike{% if selected_supplier_id %}&supplier={{ selected_supplier_id }}{% endif %}{% if start_date %}&start_date={{ start_date|date:'Y-m-d' }}{% endif %}{% if end_date %}&end_date={{ end_date|date:'Y-m-d' }}{% endif %}" class="btn {% if filter_type == 'bike' %}btn-primary{% else %}btn-outline-secondary{% endif %}"><i class="bi bi-bicycle me-1"></i>Motorcycles</a>
+          <a href="{% url 'web:purchased_accounts' %}?type=spare_part{% if selected_supplier_id %}&supplier={{ selected_supplier_id }}{% endif %}{% if start_date %}&start_date={{ start_date|date:'Y-m-d' }}{% endif %}{% if end_date %}&end_date={{ end_date|date:'Y-m-d' }}{% endif %}" class="btn {% if filter_type == 'spare_part' %}btn-primary{% else %}btn-outline-secondary{% endif %}"><i class="bi bi-tools me-1"></i>Spare Parts</a>
+        </div>
+        <input type="hidden" name="type" value="{{ filter_type }}">
+      </div>
+      <div class="col-md-3">
+        <label class="form-label small mb-0">Supplier</label>
+        <select name="supplier" class="form-select form-select-sm" onchange="this.form.submit()">
+          <option value="">All Suppliers</option>
+          {% for s in suppliers %}
+            <option value="{{ s.id }}" {% if selected_supplier_id == s.id|stringformat:"s" %}selected{% endif %}>{{ s.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-auto">
+        <label class="form-label small mb-0">From</label>
+        <input type="date" name="start_date" value="{{ start_date|date:'Y-m-d' }}" class="form-control form-control-sm">
+      </div>
+      <div class="col-auto">
+        <label class="form-label small mb-0">To</label>
+        <input type="date" name="end_date" value="{{ end_date|date:'Y-m-d' }}" class="form-control form-control-sm">
+      </div>
+      <div class="col-auto d-flex gap-1">
+        <button class="btn btn-sm btn-primary" type="submit">Filter</button>
+        <button class="btn btn-sm btn-outline-secondary" type="button" onclick="window.print()">
+          <i class="bi bi-printer"></i> Print
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% if filter_type == 'all' or filter_type == 'bike' %}
+<div class="card mb-3 shadow-sm">
+  <div class="card-header bg-white d-flex justify-content-between align-items-center py-2">
+    <span class="fw-bold"><i class="bi bi-bicycle text-primary me-1"></i> Purchased Account of Motorcycle ({{ mc_qty_total|floatformat:0 }} unit(s))</span>
+    <span class="fw-bold text-primary">{{ mc_total|pkr }}</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm table-hover mb-0 align-middle">
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>GRN / PO #</th>
+          <th>Supplier</th>
+          <th>Model / Year</th>
+          <th>Color</th>
+          <th>Chassis #</th>
+          <th>Engine #</th>
+          <th class="num">Unit Cost</th>
+          <th>Voucher</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in mc_rows %}
+          {% for mc in r.units %}
+            <tr>
+              <td>{{ r.grn.receipt_date|date:"Y-m-d" }}</td>
+              <td class="small">
+                <div class="fw-semibold">{{ r.grn.grn_number }}</div>
+                {% if r.po %}<div class="text-muted"><a href="{% url 'web:po_list' %}" class="text-decoration-none">{{ r.po.po_number }}</a></div>{% endif %}
+              </td>
+              <td><a href="{% url 'web:party_ledger' %}?party=SUPPLIER:{{ r.grn.supplier.id }}" class="text-decoration-none">{{ r.grn.supplier.name }}</a></td>
+              <td class="fw-semibold">{{ r.line.variant.model.brand.name }} {{ r.line.variant.model.name }} {{ r.line.variant.name }} ({{ r.line.variant.model_year }})</td>
+              <td>{{ mc.color }}</td>
+              <td><code>{{ mc.chassis_number }}</code></td>
+              <td><code>{{ mc.engine_number }}</code></td>
+              <td class="num fw-semibold">{{ r.unit_cost|pkr }}</td>
+              <td class="small">{% if r.grn.voucher %}<a href="{% url 'web:voucher_detail' r.grn.voucher.pk %}" class="text-decoration-none">{{ r.grn.voucher.voucher_number }}</a>{% else %}—{% endif %}</td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td>{{ r.grn.receipt_date|date:"Y-m-d" }}</td>
+              <td class="small fw-semibold">{{ r.grn.grn_number }}</td>
+              <td>{{ r.grn.supplier.name }}</td>
+              <td class="fw-semibold">{{ r.line.variant }}</td>
+              <td colspan="3" class="text-muted small">Qty: {{ r.line.accepted_qty }}</td>
+              <td class="num fw-semibold">{{ r.total|pkr }}</td>
+              <td class="small">{% if r.grn.voucher %}<a href="{% url 'web:voucher_detail' r.grn.voucher.pk %}" class="text-decoration-none">{{ r.grn.voucher.voucher_number }}</a>{% else %}—{% endif %}</td>
+            </tr>
+          {% endfor %}
+        {% empty %}
+          <tr><td colspan="9" class="text-center text-muted py-4">No motorcycle purchases recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+      <tfoot class="table-light fw-bold">
+        <tr><td colspan="7">Total Motorcycle Purchases</td><td class="num">{{ mc_total|pkr }}</td><td></td></tr>
+      </tfoot>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+{% if filter_type == 'all' or filter_type == 'spare_part' %}
+<div class="card shadow-sm">
+  <div class="card-header bg-white d-flex justify-content-between align-items-center py-2">
+    <span class="fw-bold"><i class="bi bi-tools text-info-emphasis me-1"></i> Purchased Account of Spare Parts ({{ sp_qty_total }} unit(s))</span>
+    <span class="fw-bold text-info-emphasis">{{ sp_total|pkr }}</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm table-hover mb-0 align-middle">
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>GRN / PO #</th>
+          <th>Supplier</th>
+          <th>Part Code</th>
+          <th>Part Name</th>
+          <th class="num">Qty</th>
+          <th class="num">Unit Cost</th>
+          <th class="num">Total</th>
+          <th>Voucher</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in sp_rows %}
+          <tr>
+            <td>{{ r.grn.receipt_date|date:"Y-m-d" }}</td>
+            <td class="small">
+              <div class="fw-semibold">{{ r.grn.grn_number }}</div>
+              {% if r.po %}<div class="text-muted"><a href="{% url 'web:po_list' %}" class="text-decoration-none">{{ r.po.po_number }}</a></div>{% endif %}
+            </td>
+            <td><a href="{% url 'web:party_ledger' %}?party=SUPPLIER:{{ r.grn.supplier.id }}" class="text-decoration-none">{{ r.grn.supplier.name }}</a></td>
+            <td><code>{{ r.line.spare_part.item_code }}</code></td>
+            <td class="fw-semibold">{{ r.line.spare_part.name }}</td>
+            <td class="num">{{ r.line.accepted_qty }} {{ r.line.spare_part.uom.code }}</td>
+            <td class="num">{{ r.unit_cost|pkr }}</td>
+            <td class="num fw-semibold">{{ r.total|pkr }}</td>
+            <td class="small">{% if r.grn.voucher %}<a href="{% url 'web:voucher_detail' r.grn.voucher.pk %}" class="text-decoration-none">{{ r.grn.voucher.voucher_number }}</a>{% else %}—{% endif %}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="9" class="text-center text-muted py-4">No spare parts purchases recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+      <tfoot class="table-light fw-bold">
+        <tr><td colspan="7">Total Spare Parts Purchases</td><td class="num">{{ sp_total|pkr }}</td><td></td></tr>
+      </tfoot>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,337 @@
+{% extends "base.html" %}
+{% load accounting_tags %}
+{% block title %}Account Ledger{% endblock %}
+{% block page_heading %}General / Account Ledger{% endblock %}
+
+{% block content %}
+<div class="card mb-3 no-print">
+  <div class="card-body py-2">
+    <form method="get" class="row g-2 align-items-end">
+      <div class="col-md-5">
+        <label class="form-label small mb-0" for="ledger-account-select">Account / Ledger</label>
+        <div class="position-relative" id="ledger-account-picker">
+          <select name="account" id="ledger-account-select" class="form-select form-select-sm" onchange="this.form.submit()">
+            <option value="ALL" data-search="all ledgers all accounts" {% if is_all %}selected{% endif %}>— All Ledgers (All Accounts) —</option>
+            {% for a in accounts %}
+              <option value="{{ a.id }}" data-search="{{ a.code }} {{ a.name }} {{ a.account_type }}" {% if selected and a.id == selected.id %}selected{% endif %}>{{ a.code }} — {{ a.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="col-auto">
+        <label class="form-label small mb-0">From</label>
+        <input type="date" name="start_date" value="{{ start_date|date:'Y-m-d' }}" class="form-control form-control-sm">
+      </div>
+      <div class="col-auto">
+        <label class="form-label small mb-0">To</label>
+        <input type="date" name="end_date" value="{{ end_date|date:'Y-m-d' }}" class="form-control form-control-sm">
+      </div>
+      {% if is_all %}
+      <div class="col-auto">
+        <div class="form-check form-check-sm mb-1">
+          <input class="form-check-input" type="checkbox" id="show_empty" name="show_empty" value="1" {% if show_empty %}checked{% endif %} onchange="this.form.submit()">
+          <label class="form-check-label small" for="show_empty">Include empty</label>
+        </div>
+      </div>
+      {% endif %}
+      <div class="col-auto d-flex gap-1">
+        <button class="btn btn-sm btn-primary" type="submit">Show Ledger</button>
+        <a href="{% url 'web:ledger' %}?account=ALL" class="btn btn-sm {% if is_all %}btn-dark{% else %}btn-outline-dark{% endif %}">View All Ledgers</a>
+        <a href="{% url 'web:ledger_create' %}?next=ledger" class="btn btn-sm btn-outline-success"><i class="bi bi-plus-lg"></i> New Ledger</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="d-flex flex-wrap gap-2 mb-3 no-print">
+  <a href="{% url 'web:cash_ledger' %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-cash-stack me-1"></i>Cash Ledger</a>
+  <a href="{% url 'web:party_ledger' %}?party=ALL" class="btn btn-sm btn-outline-secondary"><i class="bi bi-person-lines-fill me-1"></i>Party Ledger</a>
+  <a href="{% url 'web:bank_ledger' %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-bank2 me-1"></i>Bank Ledger</a>
+</div>
+
+{% if is_all %}
+  <div class="row g-2 mb-3">
+    <div class="col-md-4">
+      <div class="card"><div class="card-body py-2 d-flex justify-content-between align-items-center">
+        <span class="small text-muted fw-semibold">Ledgers Shown</span>
+        <span class="fw-bold">{{ all_ledgers|length }}</span>
+      </div></div>
+    </div>
+    <div class="col-md-4">
+      <div class="card"><div class="card-body py-2 d-flex justify-content-between align-items-center">
+        <span class="small text-muted fw-semibold">Total Debit</span>
+        <span class="fw-bold num">{{ all_total_debit|pkr }}</span>
+      </div></div>
+    </div>
+    <div class="col-md-4">
+      <div class="card"><div class="card-body py-2 d-flex justify-content-between align-items-center">
+        <span class="small text-muted fw-semibold">Total Credit</span>
+        <span class="fw-bold num {% if all_balanced %}text-success{% else %}text-danger{% endif %}">{{ all_total_credit|pkr }}</span>
+      </div></div>
+    </div>
+  </div>
+
+  {% if all_ledgers %}
+    <div class="d-flex flex-column gap-3">
+      {% for item in all_ledgers %}
+        {% with d=item.data %}
+        <div class="card">
+          <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-2">
+            <div>
+              <a href="{% url 'web:ledger' %}?account={{ d.account.id }}" class="fw-bold text-decoration-none">{{ d.account.code }} — {{ d.account.name }}</a>
+              <span class="badge bg-light text-secondary border ms-1">{{ d.account.account_type }}</span>
+            </div>
+            <div class="small text-muted">
+              Opening: <strong>{{ d.opening_balance|pkr }}</strong> ·
+              Closing: <strong class="text-dark">{{ d.closing_balance|pkr }}</strong>
+            </div>
+          </div>
+          <div class="table-responsive">
+            <table class="table table-sm table-hover mb-0 align-middle">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Voucher</th>
+                  <th>Description</th>
+                  <th class="num">Debit</th>
+                  <th class="num">Credit</th>
+                  <th class="num">Running Balance</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for row in d.rows %}
+                  <tr>
+                    <td>{{ row.line.voucher.voucher_date|date:"Y-m-d" }}</td>
+                    <td><a href="{% url 'web:voucher_detail' row.line.voucher.pk %}" class="text-decoration-none">{{ row.line.voucher.voucher_number }}</a></td>
+                    <td>{{ row.line.description|default:row.line.voucher.narration }}</td>
+                    <td class="num">{% if row.line.debit %}{{ row.line.debit|pkr }}{% else %}—{% endif %}</td>
+                    <td class="num">{% if row.line.credit %}{{ row.line.credit|pkr }}{% else %}—{% endif %}</td>
+                    <td class="num fw-semibold">{{ row.running_balance|pkr }}</td>
+                  </tr>
+                {% empty %}
+                  <tr><td colspan="6" class="text-center text-muted py-3">No posted entries in this period.</td></tr>
+                {% endfor %}
+              </tbody>
+              <tfoot class="table-light fw-semibold">
+                <tr>
+                  <td colspan="3">Totals / Closing Balance</td>
+                  <td class="num">{{ item.total_debit|pkr }}</td>
+                  <td class="num">{{ item.total_credit|pkr }}</td>
+                  <td class="num">{{ d.closing_balance|pkr }}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+        {% endwith %}
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="card">
+      <div class="card-body text-center text-muted py-5">
+        No accounts have posted entries yet. Check <strong>Include empty</strong> to browse all {{ accounts|length }} accounts.
+      </div>
+    </div>
+  {% endif %}
+{% elif data %}
+<div class="card">
+  <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <span class="fw-bold">{{ data.account.code }} — {{ data.account.name }}</span>
+    <div class="d-flex align-items-center gap-2 no-print">
+      <a href="{% url 'web:custom_ledger' data.account.id %}" class="btn btn-sm btn-outline-primary py-0">Open Full Ledger</a>
+      <form method="post" action="{% url 'web:custom_ledger_toggle_sidebar' data.account.id %}" class="d-inline">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{% url 'web:ledger' %}?account={{ data.account.id }}">
+        <button type="submit" class="btn btn-sm {% if data.account.show_in_sidebar %}btn-outline-secondary{% else %}btn-outline-success{% endif %} py-0">
+          {% if data.account.show_in_sidebar %}<i class="bi bi-pin-angle-fill me-1"></i>Unpin{% else %}<i class="bi bi-pin-angle me-1"></i>Pin to Sidebar{% endif %}
+        </button>
+      </form>
+      <span class="small text-muted">Opening: <strong>{{ data.opening_balance|pkr }}</strong></span>
+    </div>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm table-hover mb-0 align-middle">
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Voucher</th>
+          <th>Description</th>
+          <th class="num">Debit</th>
+          <th class="num">Credit</th>
+          <th class="num">Running Balance</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in data.rows %}
+          <tr>
+            <td>{{ row.line.voucher.voucher_date|date:"Y-m-d" }}</td>
+            <td><a href="{% url 'web:voucher_detail' row.line.voucher.pk %}" class="text-decoration-none">{{ row.line.voucher.voucher_number }}</a></td>
+            <td>{{ row.line.description|default:row.line.voucher.narration }}</td>
+            <td class="num">{% if row.line.debit %}{{ row.line.debit|pkr }}{% else %}—{% endif %}</td>
+            <td class="num">{% if row.line.credit %}{{ row.line.credit|pkr }}{% else %}—{% endif %}</td>
+            <td class="num fw-semibold">{{ row.running_balance|pkr }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6" class="text-center text-muted py-4">No posted entries for this account.</td></tr>
+        {% endfor %}
+      </tbody>
+      <tfoot class="table-light fw-bold">
+        <tr><td colspan="5">Closing Balance</td><td class="num">{{ data.closing_balance|pkr }}</td></tr>
+      </tfoot>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<script>
+(function () {
+  const picker = document.getElementById('ledger-account-picker');
+  const select = document.getElementById('ledger-account-select');
+  if (!picker || !select) return;
+
+  const options = Array.from(select.options).map(opt => ({
+    value: opt.value,
+    label: opt.textContent.trim(),
+    search: (opt.dataset.search || opt.textContent).toLowerCase(),
+    selected: opt.selected,
+  }));
+
+  select.classList.add('d-none');
+
+  const currentOpt = options.find(o => o.selected) || options[0];
+
+  const trigger = document.createElement('button');
+  trigger.type = 'button';
+  trigger.id = 'ledger-account-trigger';
+  trigger.className = 'form-select form-select-sm text-start text-truncate';
+  trigger.setAttribute('aria-haspopup', 'listbox');
+  trigger.setAttribute('aria-expanded', 'false');
+  trigger.textContent = currentOpt ? currentOpt.label : 'Select account...';
+
+  const menu = document.createElement('div');
+  menu.className = 'dropdown-menu w-100 p-2 shadow-sm';
+  menu.style.maxHeight = '320px';
+  menu.style.overflow = 'hidden';
+  menu.style.display = 'none';
+
+  const searchInput = document.createElement('input');
+  searchInput.type = 'search';
+  searchInput.id = 'ledger-account-search';
+  searchInput.className = 'form-control form-control-sm mb-2';
+  searchInput.placeholder = 'Search account code, name, or type...';
+  searchInput.autocomplete = 'off';
+
+  const list = document.createElement('div');
+  list.setAttribute('role', 'listbox');
+  list.style.maxHeight = '245px';
+  list.style.overflowY = 'auto';
+
+  menu.appendChild(searchInput);
+  menu.appendChild(list);
+  picker.appendChild(trigger);
+  picker.appendChild(menu);
+
+  let visibleItems = [];
+  let activeIdx = -1;
+
+  function renderList(query) {
+    const q = (query || '').trim().toLowerCase();
+    visibleItems = options.filter(o => !q || o.search.includes(q));
+    list.innerHTML = '';
+    activeIdx = -1;
+
+    if (!visibleItems.length) {
+      const empty = document.createElement('div');
+      empty.className = 'text-muted small text-center py-2';
+      empty.textContent = 'No matching accounts.';
+      list.appendChild(empty);
+      return;
+    }
+
+    visibleItems.forEach((opt, idx) => {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.setAttribute('role', 'option');
+      item.className = 'dropdown-item small rounded py-1 px-2 text-truncate' + (opt.value === select.value ? ' active' : '');
+      item.textContent = opt.label;
+      item.addEventListener('click', () => choose(opt.value));
+      list.appendChild(item);
+      if (opt.value === select.value && !q) activeIdx = idx;
+    });
+  }
+
+  function highlightActive() {
+    const nodes = list.querySelectorAll('button[role="option"]');
+    nodes.forEach((n, i) => {
+      n.classList.toggle('bg-light', i === activeIdx && !n.classList.contains('active'));
+      if (i === activeIdx) n.scrollIntoView({ block: 'nearest' });
+    });
+  }
+
+  function openMenu() {
+    menu.classList.add('show');
+    menu.style.display = 'block';
+    trigger.setAttribute('aria-expanded', 'true');
+    searchInput.value = '';
+    renderList('');
+    setTimeout(() => searchInput.focus(), 0);
+  }
+
+  function closeMenu() {
+    menu.classList.remove('show');
+    menu.style.display = 'none';
+    trigger.setAttribute('aria-expanded', 'false');
+  }
+
+  function choose(value) {
+    closeMenu();
+    if (select.value !== value) {
+      select.value = value;
+      select.form.submit();
+    } else {
+      select.form.submit();
+    }
+  }
+
+  trigger.addEventListener('click', () => {
+    if (menu.style.display === 'none') openMenu();
+    else closeMenu();
+  });
+
+  searchInput.addEventListener('input', () => {
+    renderList(searchInput.value);
+    if (visibleItems.length) {
+      activeIdx = 0;
+      highlightActive();
+    }
+  });
+
+  searchInput.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!visibleItems.length) return;
+      activeIdx = (activeIdx + 1) % visibleItems.length;
+      highlightActive();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!visibleItems.length) return;
+      activeIdx = (activeIdx - 1 + visibleItems.length) % visibleItems.length;
+      highlightActive();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (visibleItems.length) {
+        const target = visibleItems[activeIdx >= 0 ? activeIdx : 0];
+        choose(target.value);
+      }
+    } else if (e.key === 'Escape') {
+      closeMenu();
+      trigger.focus();
+    }
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!picker.contains(e.target)) closeMenu();
+  });
+})();
+</script>
+{% endblock %}
