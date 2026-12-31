@@ -16,7 +16,7 @@ from apps.core.exceptions import (
 from apps.core.models import AuditLog, DocumentSequence, User
 from apps.core.services import log_audit, next_document_number, require_admin
 
-from .models import Account, AccountingPeriod, PeriodEvent, TaxCode, Voucher, VoucherLine
+from .models import Account, AccountingPeriod, CashBankAccount, PeriodEvent, TaxCode, Voucher, VoucherLine
 
 TWO_DP = Decimal("0.01")
 
