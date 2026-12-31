@@ -2,11 +2,16 @@
 import importlib.util
 import os
 from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
 
-from dotenv import load_dotenv
+try:
+    from dotenv import load_dotenv
+except ImportError:  # pragma: no cover - optional in cloud runtimes where env vars are injected
+    load_dotenv = None
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-load_dotenv(BASE_DIR / ".env")
+if load_dotenv is not None:
+    load_dotenv(BASE_DIR / ".env")
 
 SECRET_KEY = os.environ.get(
     "DJANGO_SECRET_KEY", "django-insecure-dev-only-change-before-deployment"
@@ -103,19 +108,45 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
-# Database configuration: DATABASE_URL (Render/Neon) takes priority; else local PostgreSQL / SQLite.
-DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+# Database configuration: DATABASE_URL (Vercel/Render/Neon) takes priority; else local PostgreSQL / SQLite.
+def _normalize_database_url(raw: str) -> str:
+    url = raw.strip()
+    if url.lower().startswith("psql "):
+        url = url[5:].strip()
+    if len(url) >= 2 and url[0] == url[-1] and url[0] in ("'", '"'):
+        url = url[1:-1].strip()
+    return url
+
+
+DATABASE_URL = _normalize_database_url(os.environ.get("DATABASE_URL", ""))
 DB_ENGINE = os.environ.get("DB_ENGINE", "postgresql").lower()
 if DATABASE_URL:
-    import dj_database_url
+    if importlib.util.find_spec("dj_database_url") is not None:
+        import dj_database_url
 
-    DATABASES = {
-        "default": dj_database_url.parse(
-            DATABASE_URL,
-            conn_max_age=0 if IS_VERCEL else 600,
-            conn_health_checks=True,
-        )
-    }
+        DATABASES = {
+            "default": dj_database_url.parse(
+                DATABASE_URL,
+                conn_max_age=0 if IS_VERCEL else 600,
+                conn_health_checks=True,
+            )
+        }
+    else:
+        parsed = urlparse(DATABASE_URL)
+        qparams = {k: v[0] for k, v in parse_qs(parsed.query).items() if v}
+        DATABASES = {
+            "default": {
+                "ENGINE": "django.db.backends.postgresql",
+                "NAME": unquote((parsed.path or "").lstrip("/")),
+                "USER": unquote(parsed.username or ""),
+                "PASSWORD": unquote(parsed.password or ""),
+                "HOST": parsed.hostname or "",
+                "PORT": str(parsed.port or "5432"),
+                "CONN_MAX_AGE": 0 if IS_VERCEL else 600,
+                "CONN_HEALTH_CHECKS": True,
+                "OPTIONS": qparams,
+            }
+        }
 elif DB_ENGINE == "sqlite":
     DATABASES = {
         "default": {
